@@ -121,8 +121,8 @@ const count = async (q: PromiseLike<{ data: unknown[] | null; error: unknown }>)
 
 describe("linking logins to profiles", () => {
   it("links a login to the profile with that email", async () => {
-    const rows = ok(await service.from("profiles").select("id, user_id").in("id", Object.values(profileOf)));
-    expect(rows.every((r) => r.user_id)).toBe(true);
+    const logins = ok(await service.from("profile_logins").select("profile_id").in("profile_id", Object.values(profileOf)));
+    expect(new Set(logins.map((l) => l.profile_id)).size).toBe(Object.keys(profileOf).length);
     const verified = ok(await service.from("profile_emails").select("verified").in("profile_id", Object.values(profileOf)));
     expect(verified.every((r) => r.verified)).toBe(true);
   });
@@ -132,8 +132,19 @@ describe("linking logins to profiles", () => {
     const p = ok(await service.from("profiles").insert({ first_name: "eve", last_name: `Test ${run}` }).select("id").single());
     profileOf.eve = p.id;
     ok(await service.from("profile_emails").insert({ profile_id: p.id, email: mail("eve") }));
-    const row = ok(await service.from("profiles").select("user_id").eq("id", p.id).single());
-    expect(row.user_id).toBeTruthy();
+    const logins = ok(await service.from("profile_logins").select("user_id").eq("profile_id", p.id));
+    expect(logins).toHaveLength(1);
+  });
+});
+
+describe("several emails, one person", () => {
+  it("a login with a second email of the profile joins the same profile", async () => {
+    ok(await service.from("profile_emails").insert({ profile_id: profileOf.bea, email: mail("bea2") }));
+    const bea2 = await login("bea2");
+    const mine = ok(await bea2.from("profile_logins").select("profile_id"));
+    expect(mine.map((r) => r.profile_id)).toEqual([profileOf.bea]);
+    // …and sees what bea sees.
+    expect(await count(bea2.from("sessions").select("id").eq("id", sessionId))).toBe(1);
   });
 });
 

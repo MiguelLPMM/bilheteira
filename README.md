@@ -15,14 +15,15 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 0     | Project setup, keep-alive cron                    | done        |
 | 1     | Ticket engine (parse, sort, cut, merge, PNG)      | done        |
 | 2     | Database schema, permissions, storage             | done        |
-| 3     | Login (Google + email code)                       | next        |
-| 4     | Admin: people, groups, upload, list, assignments  |             |
+| 3     | Login, profile, language and theme                | done        |
+| 4     | Admin: people, groups, upload, list, assignments  | next        |
 | 5     | User: sessions, countdown, tickets                |             |
 | 6+    | Timeline, PWA, push, calendar, posters, Gmail import |          |
 
 ## Getting started
 
-Requires Node 24+.
+Requires Node 24+. Tests run through `scripts/vitest.mjs`, which works around a Windows
+drive-letter issue in some terminals.
 
 ```bash
 npm install
@@ -47,6 +48,26 @@ npm run dev                  # http://localhost:3000
 `/dev/tickets` lets you drop NOS ticket PDFs and see what the engine does: parsed
 screening info, one PNG per seat, PDF downloads per mode (all / row / split / single) and
 for a custom selection, copy to clipboard and share. It returns 404 in production builds.
+
+## App structure
+
+| Path                      | What |
+|---------------------------|------|
+| `src/app/layout.tsx`      | Root layout: language, theme, header, footer. `instant = false`: pages depend on the visitor |
+| `src/app/login/`          | Login: Google, 6-digit email code, or password |
+| `src/app/auth/`           | Google sign-in callback, logout |
+| `src/app/profile/`        | Own profile: see data, add emails (verified with a code), phones, nicknames, set a password |
+| `src/proxy.ts`            | Refreshes the Supabase login cookie on every request (no permission checks here) |
+| `src/lib/auth.ts`         | `getCurrentUser()`: login, linked person (or none), site admin flag |
+| `src/lib/supabase/`       | Clients: `server.ts` (as the user), `client.ts` (browser), `admin.ts` (secret key, server only), generated `database.types.ts` |
+| `src/i18n/`               | UI text in Portuguese (default) and English; chosen language and theme are cookies |
+
+**Login model.** Supabase Auth creates one login per email address. A person (profile) can
+have several emails, so `profile_logins` maps each login to its person; logging in with any
+email listed on a profile opens that profile. A login whose email is on no profile works
+but sees only what anonymous visitors see.
+
+Email templates for the login codes: [docs/email-templates.md](docs/email-templates.md).
 
 ## Ticket engine — `src/lib/tickets`
 
@@ -91,7 +112,7 @@ migration that has already been applied; add a new one.
 
 | Area      | Tables |
 |-----------|--------|
-| People    | `profiles` (first/last name, linked login), `profile_emails`, `profile_phones`, `profile_nicknames` (global or per group), `site_admins` |
+| People    | `profiles` (first/last name), `profile_logins` (login → person), `profile_emails`, `profile_phones`, `profile_nicknames` (global or per group), `site_admins` |
 | Groups    | `groups` (with the group settings), `group_members` (member/admin) |
 | Sessions  | `sessions` (film, cinema, times, NOS link, visibility per category), `session_groups`, `session_hosts` |
 | Lists     | `session_lists` (main list + sub-lists, raw text, ticket access), `attendees` (one per name, matched profile or guest, check-in) |
@@ -112,7 +133,8 @@ migration that has already been applied; add a new one.
   (`groups.contacts_visible_to_members`, off by default); to people on the same session unless
   the session disables it (`sessions.contacts_visible_to_attendees`, on by default).
 - Logging in with an email that belongs to a profile links the login to it automatically
-  (also when the email is added to the profile later).
+  (also when the email is added to the profile later). Every listed email is trusted: admins
+  add them, or the person confirms them with a code.
 
 **Storage** (private buckets): `originals/<session_id>/<file_id>.pdf` and
 `tickets/<session_id>/<ticket_id>.pdf|png`, read through short-lived signed URLs.

@@ -263,6 +263,33 @@ export type Database = {
           },
         ]
       }
+      profile_logins: {
+        Row: {
+          created_at: string
+          profile_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          profile_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          profile_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_logins_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profile_nicknames: {
         Row: {
           created_at: string
@@ -340,7 +367,6 @@ export type Database = {
           first_name: string
           id: string
           last_name: string
-          user_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -349,7 +375,6 @@ export type Database = {
           first_name: string
           id?: string
           last_name: string
-          user_id?: string | null
         }
         Update: {
           created_at?: string
@@ -357,7 +382,6 @@ export type Database = {
           first_name?: string
           id?: string
           last_name?: string
-          user_id?: string | null
         }
         Relationships: [
           {

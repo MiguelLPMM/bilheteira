@@ -1,26 +1,54 @@
 @import "tailwindcss";
 
+/* Dark mode follows the `dark` class on <html> (set from the theme cookie, or from the
+   device preference by the script in the root layout). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  --muted: #6b7280;
+  --card: #f7f7f8;
+  --border: #e4e4e7;
+  --accent: #b91c1c;
+  --accent-foreground: #ffffff;
+}
+
+.dark {
+  --background: #0b0b0c;
+  --foreground: #ededed;
+  --muted: #9ca3af;
+  --card: #16161a;
+  --border: #2a2a30;
+  --accent: #ef4444;
+  --accent-foreground: #0b0b0c;
+  color-scheme: dark;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-card: var(--card);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+/* Tailwind 4 no longer gives buttons a pointer cursor; restore the usual web behaviour. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  label:has(input[type="checkbox"]),
+  select {
+    cursor: pointer;
+  }
 }
