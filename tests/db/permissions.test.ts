@@ -1,0 +1,265 @@
+/**
+ * Row Level Security checks against the real Supabase project (`npm run test:db`).
+ * Creates temporary logins and data (all tagged with a random run id) and deletes them.
+ *
+ * Cast:
+ *   admin   group admin of G (→ host of every session linked to G)
+ *   bea     member of G, on the session's list, assigned seat H1
+ *   carl    member of G, not on the list
+ *   dora    has a profile but is in no group
+ *   eve     logs in with an email that belongs to no profile
+ *   anon    not logged in
+ */
+import { randomUUID } from "node:crypto";
+import { type SupabaseClient, createClient } from "@supabase/supabase-js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Database } from "@/lib/supabase/database.types";
+
+type Db = SupabaseClient<Database>;
+
+const URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const PUBLISHABLE = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
+const SECRET = process.env.SUPABASE_SECRET_KEY!;
+const run = randomUUID().slice(0, 8);
+const mail = (name: string) => `rls-${run}-${name}@example.com`;
+const password = `pw-${randomUUID()}`;
+
+const service: Db = createClient(URL, SECRET, { auth: { persistSession: false } });
+const anon: Db = createClient(URL, PUBLISHABLE, { auth: { persistSession: false } });
+const as: Record<string, Db> = {};
+const profileOf: Record<string, string> = {};
+const userIds: string[] = [];
+let groupId = "", sessionId = "", listId = "", t1 = "", t2 = "", beaAttendee = "", guestAttendee = "";
+
+/** Unwrap a Supabase response, throwing on error. */
+function ok<R extends { data: unknown; error: unknown }>(res: R): NonNullable<R["data"]> {
+  if (res.error) throw res.error;
+  return res.data as NonNullable<R["data"]>;
+}
+
+async function login(name: string): Promise<Db> {
+  const { data, error } = await service.auth.admin.createUser({
+    email: mail(name), password, email_confirm: true,
+  });
+  if (error) throw error;
+  userIds.push(data.user.id);
+  const client: Db = createClient(URL, PUBLISHABLE, { auth: { persistSession: false } });
+  ok(await client.auth.signInWithPassword({ email: mail(name), password }));
+  return client;
+}
+
+async function canOpen(client: Db, ticketId: string, ext = "png") {
+  const { data, error } = await client.storage
+    .from("tickets")
+    .createSignedUrl(`${sessionId}/${ticketId}.${ext}`, 60);
+  return !error && !!data?.signedUrl;
+}
+
+beforeAll(async () => {
+  if (!URL || !SECRET) throw new Error("Supabase env vars missing (.env.local)");
+
+  // Profiles first (as an admin would), then logins: tests linking on first login.
+  for (const name of ["admin", "bea", "carl", "dora"]) {
+    const p = ok(await service.from("profiles")
+      .insert({ first_name: name, last_name: `Test ${run}` }).select("id").single());
+    profileOf[name] = p.id;
+    ok(await service.from("profile_emails").insert({ profile_id: p.id, email: mail(name) }));
+  }
+  ok(await service.from("profile_phones").insert({ profile_id: profileOf.bea, phone: "+351 900 000 000" }));
+  for (const name of ["admin", "bea", "carl", "dora", "eve"]) as[name] = await login(name);
+
+  groupId = ok(await service.from("groups").insert({ name: `G ${run}` }).select("id").single()).id;
+  ok(await service.from("group_members").insert([
+    { group_id: groupId, profile_id: profileOf.admin, role: "admin" },
+    { group_id: groupId, profile_id: profileOf.bea, role: "member" },
+    { group_id: groupId, profile_id: profileOf.carl, role: "member" },
+  ]));
+
+  sessionId = ok(await service.from("sessions").insert({
+    film_title: `Test ${run}`, cinema: "Cinemas NOS Test", starts_at: "2030-01-01T20:00:00Z",
+  }).select("id").single()).id;
+  ok(await service.from("session_groups").insert({ session_id: sessionId, group_id: groupId }));
+  listId = ok(await service.from("session_lists")
+    .insert({ session_id: sessionId, is_main: true, raw_text: "Bea\nZé" }).select("id").single()).id;
+  beaAttendee = ok(await service.from("attendees").insert({
+    session_id: sessionId, list_id: listId, position: 0, raw_name: "Bea",
+    profile_id: profileOf.bea, match_status: "matched",
+  }).select("id").single()).id;
+  guestAttendee = ok(await service.from("attendees").insert({
+    session_id: sessionId, list_id: listId, position: 1, raw_name: "Zé", match_status: "guest",
+  }).select("id").single()).id;
+
+  const tickets = ok(await service.from("tickets").insert([
+    { session_id: sessionId, list_id: listId, seat_row: "H", seat_number: 1, crop_top: 210, attendee_id: beaAttendee },
+    { session_id: sessionId, list_id: listId, seat_row: "H", seat_number: 2, crop_top: 430, attendee_id: guestAttendee },
+  ]).select("id, seat_number").order("seat_number"));
+  [t1, t2] = tickets.map((t) => t.id);
+  ok(await service.from("ticket_prices").insert({ ticket_id: t1, price_cents: 1090 }));
+
+  const png = new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" });
+  for (const t of [t1, t2]) {
+    ok(await service.storage.from("tickets").upload(`${sessionId}/${t}.png`, png, { contentType: "image/png" }));
+  }
+});
+
+afterAll(async () => {
+  if (sessionId) {
+    await service.storage.from("tickets").remove([`${sessionId}/${t1}.png`, `${sessionId}/${t2}.png`]);
+    await service.from("sessions").delete().eq("id", sessionId);
+  }
+  if (groupId) await service.from("groups").delete().eq("id", groupId);
+  const ids = Object.values(profileOf);
+  if (ids.length) await service.from("profiles").delete().in("id", ids);
+  for (const id of userIds) await service.auth.admin.deleteUser(id);
+});
+
+const count = async (q: PromiseLike<{ data: unknown[] | null; error: unknown }>) => {
+  const { data, error } = await q;
+  if (error) throw error;
+  return data?.length ?? 0;
+};
+
+describe("linking logins to profiles", () => {
+  it("links a login to the profile with that email", async () => {
+    const rows = ok(await service.from("profiles").select("id, user_id").in("id", Object.values(profileOf)));
+    expect(rows.every((r) => r.user_id)).toBe(true);
+    const verified = ok(await service.from("profile_emails").select("verified").in("profile_id", Object.values(profileOf)));
+    expect(verified.every((r) => r.verified)).toBe(true);
+  });
+
+  it("links an email added after the person already logged in", async () => {
+    // eve logged in without a profile; an admin now creates one with her email.
+    const p = ok(await service.from("profiles").insert({ first_name: "eve", last_name: `Test ${run}` }).select("id").single());
+    profileOf.eve = p.id;
+    ok(await service.from("profile_emails").insert({ profile_id: p.id, email: mail("eve") }));
+    const row = ok(await service.from("profiles").select("user_id").eq("id", p.id).single());
+    expect(row.user_id).toBeTruthy();
+  });
+});
+
+describe("session visibility (defaults)", () => {
+  it("hides the session from anonymous visitors and people outside the group", async () => {
+    expect(await count(anon.from("sessions").select("id").eq("id", sessionId))).toBe(0);
+    expect(await count(as.dora.from("sessions").select("id").eq("id", sessionId))).toBe(0);
+  });
+
+  it("shows session, seats and list to group members", async () => {
+    expect(await count(as.carl.from("sessions").select("id").eq("id", sessionId))).toBe(1);
+    expect(await count(as.carl.from("tickets").select("id").eq("session_id", sessionId))).toBe(2);
+    expect(await count(as.carl.from("attendees").select("id").eq("session_id", sessionId))).toBe(2);
+  });
+
+  it("public 'session' level shows the session but not seats or list", async () => {
+    ok(await service.from("sessions").update({ public_visibility: "session" }).eq("id", sessionId));
+    expect(await count(anon.from("sessions").select("id").eq("id", sessionId))).toBe(1);
+    expect(await count(anon.from("tickets").select("id").eq("session_id", sessionId))).toBe(0);
+    expect(await count(as.dora.from("attendees").select("id").eq("session_id", sessionId))).toBe(0);
+    ok(await service.from("sessions").update({ public_visibility: "none" }).eq("id", sessionId));
+  });
+});
+
+describe("ticket files", () => {
+  it("group members not on the list cannot open tickets", async () => {
+    expect(await canOpen(as.carl, t1)).toBe(false);
+    expect(await canOpen(as.dora, t1)).toBe(false);
+    expect(await canOpen(as.eve, t1)).toBe(false);
+  });
+
+  it("'all': attendees open every ticket", async () => {
+    expect(await canOpen(as.bea, t1)).toBe(true);
+    expect(await canOpen(as.bea, t2)).toBe(true);
+  });
+
+  it("'own': attendees open only their own seat", async () => {
+    ok(await service.from("session_lists").update({ ticket_access: "own" }).eq("id", listId));
+    expect(await canOpen(as.bea, t1)).toBe(true);
+    expect(await canOpen(as.bea, t2)).toBe(false);
+  });
+
+  it("'own_plus': own seat plus granted ones", async () => {
+    ok(await service.from("session_lists").update({ ticket_access: "own_plus" }).eq("id", listId));
+    expect(await canOpen(as.bea, t2)).toBe(false);
+    ok(await service.from("ticket_grants").insert({ ticket_id: t2, attendee_id: beaAttendee }));
+    expect(await canOpen(as.bea, t2)).toBe(true);
+    ok(await service.from("session_lists").update({ ticket_access: "all" }).eq("id", listId));
+  });
+
+  it("group admins (hosts) open every ticket", async () => {
+    expect(await canOpen(as.admin, t1)).toBe(true);
+    expect(await canOpen(as.admin, t2)).toBe(true);
+  });
+
+  it("only hosts can upload ticket files", async () => {
+    const png = new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" });
+    const path = `${sessionId}/${randomUUID()}.png`;
+    const denied = await as.bea.storage.from("tickets").upload(path, png, { contentType: "image/png" });
+    expect(denied.error).toBeTruthy();
+    const allowed = await as.admin.storage.from("tickets").upload(path, png, { contentType: "image/png" });
+    expect(allowed.error).toBeNull();
+    await service.storage.from("tickets").remove([path]);
+  });
+});
+
+describe("hosts and private data", () => {
+  it("prices are visible to hosts only", async () => {
+    expect(await count(as.admin.from("ticket_prices").select("ticket_id").eq("ticket_id", t1))).toBe(1);
+    expect(await count(as.bea.from("ticket_prices").select("ticket_id").eq("ticket_id", t1))).toBe(0);
+  });
+
+  it("hosts can edit the session, members cannot", async () => {
+    const byCarl = ok(await as.carl.from("sessions").update({ room: "x" }).eq("id", sessionId).select("id"));
+    expect(byCarl).toHaveLength(0);
+    const byAdmin = ok(await as.admin.from("sessions").update({ room: "Sala 1" }).eq("id", sessionId).select("id"));
+    expect(byAdmin).toHaveLength(1);
+  });
+
+  it("members cannot create sessions directly", async () => {
+    const { error } = await as.carl.from("sessions")
+      .insert({ film_title: "x", cinema: "x", starts_at: "2030-01-01T20:00:00Z" });
+    expect(error).toBeTruthy();
+  });
+
+  it("contacts: the person and group admins always; members only if the group allows", async () => {
+    const phones = (c: Db) => count(c.from("profile_phones").select("id").eq("profile_id", profileOf.bea));
+    expect(await phones(as.bea)).toBe(1);
+    expect(await phones(as.admin)).toBe(1);
+    expect(await phones(as.carl)).toBe(0);
+    expect(await phones(as.dora)).toBe(0);
+    ok(await service.from("groups").update({ contacts_visible_to_members: true }).eq("id", groupId));
+    expect(await phones(as.carl)).toBe(1);
+    expect(await phones(as.dora)).toBe(0);
+    ok(await service.from("groups").update({ contacts_visible_to_members: false }).eq("id", groupId));
+  });
+
+  it("contacts: people on the same session by default, unless the session disables it", async () => {
+    const phones = (c: Db) => count(c.from("profile_phones").select("id").eq("profile_id", profileOf.bea));
+    const profiles = (c: Db) => count(c.from("profiles").select("id").eq("id", profileOf.bea));
+    // dora (no shared group) joins the list.
+    const doraAttendee = ok(await service.from("attendees").insert({
+      session_id: sessionId, list_id: listId, position: 2, raw_name: "Dora",
+      profile_id: profileOf.dora, match_status: "matched",
+    }).select("id").single()).id;
+    expect(await profiles(as.dora)).toBe(1);
+    expect(await phones(as.dora)).toBe(1);
+    ok(await service.from("sessions").update({ contacts_visible_to_attendees: false }).eq("id", sessionId));
+    expect(await phones(as.dora)).toBe(0);
+    ok(await service.from("sessions").update({ contacts_visible_to_attendees: true }).eq("id", sessionId));
+    ok(await service.from("attendees").delete().eq("id", doraAttendee));
+  });
+
+  it("profiles are visible within shared groups only", async () => {
+    expect(await count(as.carl.from("profiles").select("id").eq("id", profileOf.bea))).toBe(1);
+    expect(await count(as.dora.from("profiles").select("id").eq("id", profileOf.bea))).toBe(0);
+    // Not logged in: no access to the table at all.
+    const { data, error } = await anon.from("profiles").select("id");
+    expect(error ? 0 : data?.length).toBe(0);
+  });
+
+  it("users cannot make themselves admins", async () => {
+    const { error } = await as.carl.from("site_admins").insert({ profile_id: profileOf.carl });
+    expect(error).toBeTruthy();
+    const { data } = await as.carl.from("group_members")
+      .update({ role: "admin" }).eq("group_id", groupId).eq("profile_id", profileOf.carl).select();
+    expect(data ?? []).toHaveLength(0);
+  });
+});

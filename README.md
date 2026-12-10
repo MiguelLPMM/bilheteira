@@ -14,8 +14,8 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 |-------|---------------------------------------------------|-------------|
 | 0     | Project setup, keep-alive cron                    | done        |
 | 1     | Ticket engine (parse, sort, cut, merge, PNG)      | done        |
-| 2     | Database schema, permissions, storage             | next        |
-| 3     | Login (Google + email code)                       |             |
+| 2     | Database schema, permissions, storage             | done        |
+| 3     | Login (Google + email code)                       | next        |
 | 4     | Admin: people, groups, upload, list, assignments  |             |
 | 5     | User: sessions, countdown, tickets                |             |
 | 6+    | Timeline, PWA, push, calendar, posters, Gmail import |          |
@@ -37,6 +37,10 @@ npm run dev                  # http://localhost:3000
 | `npm test`          | Engine tests (Vitest)                        |
 | `npm run typecheck` | TypeScript check                             |
 | `npm run lint`      | ESLint                                       |
+| `npm run test:db`   | Permission tests against the Supabase project in `.env.local` (creates and deletes temporary users and data) |
+| `npm run db:push`   | Apply new migrations to the linked Supabase project |
+| `npm run db:types`  | Regenerate `src/lib/supabase/database.types.ts` from the database |
+| `npm run make-admin -- <email> <first> <last>` | Create (or find) a profile and make it a site admin |
 
 ### Ticket lab (dev only)
 
@@ -76,6 +80,42 @@ fixtures/doomsday/
 ```
 
 Tests that need the PDFs are skipped when the folder is missing.
+
+## Database — `supabase/`
+
+Schema changes are SQL migrations in `supabase/migrations/`, applied with `npm run db:push`
+(the project must be linked once: `npx supabase link --project-ref <ref>`). Never edit a
+migration that has already been applied; add a new one.
+
+**Tables**
+
+| Area      | Tables |
+|-----------|--------|
+| People    | `profiles` (first/last name, linked login), `profile_emails`, `profile_phones`, `profile_nicknames` (global or per group), `site_admins` |
+| Groups    | `groups` (with the group settings), `group_members` (member/admin) |
+| Sessions  | `sessions` (film, cinema, times, NOS link, visibility per category), `session_groups`, `session_hosts` |
+| Lists     | `session_lists` (main list + sub-lists, raw text, ticket access), `attendees` (one per name, matched profile or guest, check-in) |
+| Tickets   | `source_files` (original PDFs), `tickets` (one per seat, assignment), `ticket_prices`, `ticket_grants`, `access_log` |
+
+**Permissions** (Row Level Security; helper functions in the non-exposed `private` schema)
+
+- *Site admins* can do everything.
+- *Hosts* of a session = its creator and co-hosts, plus admins of any group the session is
+  shared with. They manage the session, lists, tickets and files, and see prices.
+- *Session visibility* is set per category — not logged in / outside the groups, group members,
+  people on the list — as a level: `none` < `session` < `seats` < `full` (full adds the list).
+- *Ticket files* (PDF/PNG) open for hosts, and for people on the list according to the list's
+  ticket access: `all`, `own`, or `own_plus` (own + granted).
+- A *profile* (name, nicknames) is visible to people who share a group or a session.
+- *Contacts* (emails, phones) are visible to the person, site admins, admins of their groups
+  and hosts of their sessions; to fellow group members only if the group allows it
+  (`groups.contacts_visible_to_members`, off by default); to people on the same session unless
+  the session disables it (`sessions.contacts_visible_to_attendees`, on by default).
+- Logging in with an email that belongs to a profile links the login to it automatically
+  (also when the email is added to the profile later).
+
+**Storage** (private buckets): `originals/<session_id>/<file_id>.pdf` and
+`tickets/<session_id>/<ticket_id>.pdf|png`, read through short-lived signed URLs.
 
 ## Deployment
 

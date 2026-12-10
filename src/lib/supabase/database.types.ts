@@ -1,0 +1,923 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "17.1"
+  }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+  public: {
+    Tables: {
+      access_log: {
+        Row: {
+          action: Database["public"]["Enums"]["access_action"]
+          created_at: string
+          id: number
+          profile_id: string | null
+          session_id: string
+          ticket_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          action: Database["public"]["Enums"]["access_action"]
+          created_at?: string
+          id?: never
+          profile_id?: string | null
+          session_id: string
+          ticket_id?: string | null
+        }
+        Update: {
+          action?: Database["public"]["Enums"]["access_action"]
+          created_at?: string
+          id?: never
+          profile_id?: string | null
+          session_id?: string
+          ticket_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "access_log_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "access_log_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "access_log_ticket_id_fkey"
+            columns: ["ticket_id"]
+            isOneToOne: false
+            referencedRelation: "tickets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      attendees: {
+        Row: {
+          checked_in_at: string | null
+          created_at: string
+          id: string
+          list_id: string
+          match_status: Database["public"]["Enums"]["match_status"]
+          position: number
+          profile_id: string | null
+          raw_name: string
+          session_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          checked_in_at?: string | null
+          created_at?: string
+          id?: string
+          list_id: string
+          match_status?: Database["public"]["Enums"]["match_status"]
+          position: number
+          profile_id?: string | null
+          raw_name: string
+          session_id: string
+        }
+        Update: {
+          checked_in_at?: string | null
+          created_at?: string
+          id?: string
+          list_id?: string
+          match_status?: Database["public"]["Enums"]["match_status"]
+          position?: number
+          profile_id?: string | null
+          raw_name?: string
+          session_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attendees_list_id_fkey"
+            columns: ["list_id"]
+            isOneToOne: false
+            referencedRelation: "session_lists"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attendees_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attendees_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      group_members: {
+        Row: {
+          created_at: string
+          group_id: string
+          profile_id: string
+          role: Database["public"]["Enums"]["member_role"]
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          group_id: string
+          profile_id: string
+          role?: Database["public"]["Enums"]["member_role"]
+        }
+        Update: {
+          created_at?: string
+          group_id?: string
+          profile_id?: string
+          role?: Database["public"]["Enums"]["member_role"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "group_members_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_members_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      groups: {
+        Row: {
+          contacts_visible_to_members: boolean
+          created_at: string
+          created_by: string | null
+          free_seat_joining: Database["public"]["Enums"]["group_permission"]
+          id: string
+          name: string
+          session_creation: Database["public"]["Enums"]["group_permission"]
+          swap_policy: Database["public"]["Enums"]["swap_policy"]
+          ticket_adding: Database["public"]["Enums"]["group_permission"]
+        }
+        ComputedFields: never
+        Insert: {
+          contacts_visible_to_members?: boolean
+          created_at?: string
+          created_by?: string | null
+          free_seat_joining?: Database["public"]["Enums"]["group_permission"]
+          id?: string
+          name: string
+          session_creation?: Database["public"]["Enums"]["group_permission"]
+          swap_policy?: Database["public"]["Enums"]["swap_policy"]
+          ticket_adding?: Database["public"]["Enums"]["group_permission"]
+        }
+        Update: {
+          contacts_visible_to_members?: boolean
+          created_at?: string
+          created_by?: string | null
+          free_seat_joining?: Database["public"]["Enums"]["group_permission"]
+          id?: string
+          name?: string
+          session_creation?: Database["public"]["Enums"]["group_permission"]
+          swap_policy?: Database["public"]["Enums"]["swap_policy"]
+          ticket_adding?: Database["public"]["Enums"]["group_permission"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "groups_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profile_emails: {
+        Row: {
+          created_at: string
+          email: string
+          id: string
+          profile_id: string
+          verified: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email: string
+          id?: string
+          profile_id: string
+          verified?: boolean
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          id?: string
+          profile_id?: string
+          verified?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_emails_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profile_nicknames: {
+        Row: {
+          created_at: string
+          group_id: string | null
+          id: string
+          nickname: string
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          group_id?: string | null
+          id?: string
+          nickname: string
+          profile_id: string
+        }
+        Update: {
+          created_at?: string
+          group_id?: string | null
+          id?: string
+          nickname?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_nicknames_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_nicknames_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profile_phones: {
+        Row: {
+          created_at: string
+          id: string
+          phone: string
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          phone: string
+          profile_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          phone?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_phones_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          first_name: string
+          id: string
+          last_name: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          first_name: string
+          id?: string
+          last_name: string
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          first_name?: string
+          id?: string
+          last_name?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profiles_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      session_groups: {
+        Row: {
+          group_id: string
+          session_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          group_id: string
+          session_id: string
+        }
+        Update: {
+          group_id?: string
+          session_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "session_groups_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "session_groups_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      session_hosts: {
+        Row: {
+          created_at: string
+          profile_id: string
+          session_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          profile_id: string
+          session_id: string
+        }
+        Update: {
+          created_at?: string
+          profile_id?: string
+          session_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "session_hosts_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "session_hosts_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      session_lists: {
+        Row: {
+          created_at: string
+          id: string
+          is_main: boolean
+          owner_profile_id: string | null
+          raw_text: string
+          session_id: string
+          ticket_access: Database["public"]["Enums"]["ticket_access"]
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          is_main?: boolean
+          owner_profile_id?: string | null
+          raw_text?: string
+          session_id: string
+          ticket_access?: Database["public"]["Enums"]["ticket_access"]
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_main?: boolean
+          owner_profile_id?: string | null
+          raw_text?: string
+          session_id?: string
+          ticket_access?: Database["public"]["Enums"]["ticket_access"]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "session_lists_owner_profile_id_fkey"
+            columns: ["owner_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "session_lists_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sessions: {
+        Row: {
+          attendee_visibility: Database["public"]["Enums"]["visibility_level"]
+          cinema: string
+          contacts_visible_to_attendees: boolean
+          created_at: string
+          created_by: string | null
+          ends_at: string | null
+          files_deleted_at: string | null
+          film_format: string | null
+          film_title: string
+          group_visibility: Database["public"]["Enums"]["visibility_level"]
+          id: string
+          keep_files: boolean
+          nos_url: string | null
+          poster_url: string | null
+          public_visibility: Database["public"]["Enums"]["visibility_level"]
+          room: string | null
+          starts_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attendee_visibility?: Database["public"]["Enums"]["visibility_level"]
+          cinema: string
+          contacts_visible_to_attendees?: boolean
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          files_deleted_at?: string | null
+          film_format?: string | null
+          film_title: string
+          group_visibility?: Database["public"]["Enums"]["visibility_level"]
+          id?: string
+          keep_files?: boolean
+          nos_url?: string | null
+          poster_url?: string | null
+          public_visibility?: Database["public"]["Enums"]["visibility_level"]
+          room?: string | null
+          starts_at: string
+        }
+        Update: {
+          attendee_visibility?: Database["public"]["Enums"]["visibility_level"]
+          cinema?: string
+          contacts_visible_to_attendees?: boolean
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          files_deleted_at?: string | null
+          film_format?: string | null
+          film_title?: string
+          group_visibility?: Database["public"]["Enums"]["visibility_level"]
+          id?: string
+          keep_files?: boolean
+          nos_url?: string | null
+          poster_url?: string | null
+          public_visibility?: Database["public"]["Enums"]["visibility_level"]
+          room?: string | null
+          starts_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sessions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      site_admins: {
+        Row: {
+          created_at: string
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          profile_id: string
+        }
+        Update: {
+          created_at?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "site_admins_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      source_files: {
+        Row: {
+          created_at: string
+          gmail_message_id: string | null
+          id: string
+          origin: Database["public"]["Enums"]["file_origin"]
+          session_id: string
+          sha256: string
+          storage_path: string
+          uploaded_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          gmail_message_id?: string | null
+          id?: string
+          origin?: Database["public"]["Enums"]["file_origin"]
+          session_id: string
+          sha256: string
+          storage_path: string
+          uploaded_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          gmail_message_id?: string | null
+          id?: string
+          origin?: Database["public"]["Enums"]["file_origin"]
+          session_id?: string
+          sha256?: string
+          storage_path?: string
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "source_files_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "source_files_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ticket_grants: {
+        Row: {
+          attendee_id: string
+          ticket_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attendee_id: string
+          ticket_id: string
+        }
+        Update: {
+          attendee_id?: string
+          ticket_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ticket_grants_attendee_id_fkey"
+            columns: ["attendee_id"]
+            isOneToOne: false
+            referencedRelation: "attendees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ticket_grants_ticket_id_fkey"
+            columns: ["ticket_id"]
+            isOneToOne: false
+            referencedRelation: "tickets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ticket_prices: {
+        Row: {
+          price_cents: number
+          ticket_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          price_cents: number
+          ticket_id: string
+        }
+        Update: {
+          price_cents?: number
+          ticket_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ticket_prices_ticket_id_fkey"
+            columns: ["ticket_id"]
+            isOneToOne: true
+            referencedRelation: "tickets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tickets: {
+        Row: {
+          assigned_at: string | null
+          attendee_id: string | null
+          created_at: string
+          crop_top: number
+          id: string
+          list_id: string
+          nos_uuid: string | null
+          page: number
+          pdf_path: string | null
+          png_path: string | null
+          seat_number: number
+          seat_row: string
+          session_id: string
+          source_file_id: string | null
+          ticket_type: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          assigned_at?: string | null
+          attendee_id?: string | null
+          created_at?: string
+          crop_top: number
+          id?: string
+          list_id: string
+          nos_uuid?: string | null
+          page?: number
+          pdf_path?: string | null
+          png_path?: string | null
+          seat_number: number
+          seat_row: string
+          session_id: string
+          source_file_id?: string | null
+          ticket_type?: string | null
+        }
+        Update: {
+          assigned_at?: string | null
+          attendee_id?: string | null
+          created_at?: string
+          crop_top?: number
+          id?: string
+          list_id?: string
+          nos_uuid?: string | null
+          page?: number
+          pdf_path?: string | null
+          png_path?: string | null
+          seat_number?: number
+          seat_row?: string
+          session_id?: string
+          source_file_id?: string | null
+          ticket_type?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tickets_attendee_id_fkey"
+            columns: ["attendee_id"]
+            isOneToOne: true
+            referencedRelation: "attendees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tickets_list_id_fkey"
+            columns: ["list_id"]
+            isOneToOne: false
+            referencedRelation: "session_lists"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tickets_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tickets_source_file_id_fkey"
+            columns: ["source_file_id"]
+            isOneToOne: false
+            referencedRelation: "source_files"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      [_ in never]: never
+    }
+    Enums: {
+      access_action: "view" | "download_png" | "download_pdf" | "copy" | "share"
+      file_origin: "upload" | "gmail"
+      group_permission: "nobody" | "admins" | "members"
+      match_status: "matched" | "ambiguous" | "unmatched" | "guest"
+      member_role: "member" | "admin"
+      swap_policy: "both_or_admin" | "both" | "admin"
+      ticket_access: "all" | "own" | "own_plus"
+      visibility_level: "none" | "session" | "seats" | "full"
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
+  public: {
+    Enums: {
+      access_action: ["view", "download_png", "download_pdf", "copy", "share"],
+      file_origin: ["upload", "gmail"],
+      group_permission: ["nobody", "admins", "members"],
+      match_status: ["matched", "ambiguous", "unmatched", "guest"],
+      member_role: ["member", "admin"],
+      swap_policy: ["both_or_admin", "both", "admin"],
+      ticket_access: ["all", "own", "own_plus"],
+      visibility_level: ["none", "session", "seats", "full"],
+    },
+  },
+} as const
