@@ -4,6 +4,8 @@
  * (default fixtures/doomsday):
  *   *.pdf                                     original NOS purchase PDFs
  *   expected/{all,row,split,single}/*.pdf     reference cut tickets to compare against
+ * and fixtures/odisseia: 1lugar.pdf (one seat) and 6lugares.pdf (three pages; header on the
+ * first, footer on the last, a type line before every seat).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -154,5 +156,60 @@ describe.skipIf(!hasFixtures)("NOS tickets (fixtures)", () => {
     const singles = await Promise.all(sorted.map((t) => buildTicketsPdf([t], sources)));
     const merged = await PDFDocument.load(await mergePdfs(singles));
     expect(merged.getPageCount()).toBe(3);
+  });
+});
+
+const ODI = path.resolve("fixtures/odisseia");
+describe.skipIf(!fs.existsSync(ODI))("NOS tickets over several pages (fixtures)", () => {
+  const load = async (f: string) => {
+    const bytes = read(path.join(ODI, f));
+    return { bytes, parsed: await parseNosPdf(pdfjs, bytes, f) };
+  };
+
+  it("reads a one-seat purchase with a non-'Sala' room", async () => {
+    const { parsed } = await load("1lugar.pdf");
+    expect(parsed.screening).toEqual({
+      cinema: "Cinemas NOS Mar Matosinhos Shopping",
+      title: "A Odisseia",
+      format: "IMAX",
+      room: "IMAX",
+      date: "2026-07-18",
+      startTime: "00:10",
+      endTime: "03:18",
+    });
+    expect(parsed.tickets.map((t) => [t.row, t.seat, t.uuid, t.priceCents, t.ticketType])).toEqual([
+      ["J", 15, "1b0512ee-6f41-4a25-931b-3c21b6a9e700", 1350, "Bilhete IMAX"],
+    ]);
+  });
+
+  it("reads seats on pages without header or footer", async () => {
+    const { parsed } = await load("6lugares.pdf");
+    expect(parsed.screening.endTime).toBe("03:18");
+    expect(parsed.pages.map((p) => [p.page, p.screening ? "header" : "-", p.tickets.map((t) => t.seat)])).toEqual([
+      [0, "header", [18, 19]],
+      [1, "-", [20, 21]],
+      [2, "-", [22, 23]],
+    ]);
+    expect(parsed.tickets.every((t) => t.uuid && t.priceCents === 1350 && t.ticketType === "Bilhete IMAX")).toBe(true);
+    expect(new Set(parsed.tickets.map((t) => t.uuid)).size).toBe(6);
+  });
+
+  it("cuts every seat with the first page's header and the last page's footer", async () => {
+    const { bytes, parsed } = await load("6lugares.pdf");
+    for (const t of parsed.tickets) {
+      const pages = t.bands.map((b) => b.page);
+      expect(pages[0], `${t.row}${t.seat}`).toBe(0); // header
+      expect(pages[pages.length - 1], `${t.row}${t.seat}`).toBe(2); // footer
+      expect(t.bands).toHaveLength(4); // header, type line, seat block, footer
+    }
+    const one = await load("1lugar.pdf");
+    const height = (b: { from: number; to: number }[]) => b.reduce((s, x) => s + x.to - x.from, 0);
+    // Same NOS layout → a seat from page 2 is cut to the same size as the one-seat purchase.
+    expect(Math.abs(height(parsed.tickets[5].bands) - height(one.parsed.tickets[0].bands))).toBeLessThan(15);
+
+    const out = await buildTicketsPdf(parsed.tickets, new Map([["6lugares.pdf", bytes]]));
+    expect((await PDFDocument.load(out)).getPageCount()).toBe(6);
+    // Our own cut output is not mistaken for an original NOS PDF.
+    await expect(parseNosPdf(pdfjs, out, "cut")).rejects.toThrow();
   });
 });

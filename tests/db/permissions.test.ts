@@ -79,6 +79,7 @@ beforeAll(async () => {
     film_title: `Test ${run}`, cinema: "Cinemas NOS Test", starts_at: "2030-01-01T20:00:00Z",
   }).select("id").single()).id;
   ok(await service.from("session_groups").insert({ session_id: sessionId, group_id: groupId }));
+  ok(await service.from("profile_phones").update({ shared_with: [groupId] }).eq("profile_id", profileOf.bea));
   listId = ok(await service.from("session_lists")
     .insert({ session_id: sessionId, is_main: true, raw_text: "Bea\nZé" }).select("id").single()).id;
   beaAttendee = ok(await service.from("attendees").insert({
@@ -242,6 +243,15 @@ describe("hosts and private data", () => {
     ok(await service.from("groups").update({ contacts_visible_to_members: false }).eq("id", groupId));
   });
 
+  it("contacts: only those shared with a group are seen through it", async () => {
+    const phones = (c: Db) => count(c.from("profile_phones").select("id").eq("profile_id", profileOf.bea));
+    const extra = ok(await service.from("profile_phones")
+      .insert({ profile_id: profileOf.bea, phone: "+351 933 333 333" }).select("id").single()).id;
+    expect(await phones(as.bea)).toBe(2);
+    expect(await phones(as.admin)).toBe(1); // private phone stays hidden from her group admin
+    ok(await service.from("profile_phones").delete().eq("id", extra));
+  });
+
   it("contacts: people on the same session by default, unless the session disables it", async () => {
     const phones = (c: Db) => count(c.from("profile_phones").select("id").eq("profile_id", profileOf.bea));
     const profiles = (c: Db) => count(c.from("profiles").select("id").eq("id", profileOf.bea));
@@ -279,9 +289,9 @@ describe("admin functions (people and groups)", () => {
   type ImportResult = { status: string; profile_id?: string; error?: string };
 
   it("only group admins can import people into their group", async () => {
-    const { error } = await as.carl.rpc("import_people", { p_group_id: groupId, p_rows: [] });
+    const { error } = await as.carl.rpc("import_people", { p_group_ids: [groupId], p_rows: [] });
     expect(error?.code).toBe("42501");
-    const { error: noGroup } = await as.admin.rpc("import_people", { p_group_id: null as unknown as string, p_rows: [] });
+    const { error: noGroup } = await as.admin.rpc("import_people", { p_group_ids: [], p_rows: [] });
     expect(noGroup?.code).toBe("42501"); // without a group: site admins only
   });
 
@@ -291,7 +301,7 @@ describe("admin functions (people and groups)", () => {
       { first_name: "Whoever", last_name: "Else", emails: [mail("bea").toUpperCase()] },
       { first_name: "", last_name: "" },
     ];
-    const results = ok(await as.admin.rpc("import_people", { p_group_id: groupId, p_rows: rows })) as ImportResult[];
+    const results = ok(await as.admin.rpc("import_people", { p_group_ids: [groupId], p_rows: rows })) as ImportResult[];
     expect(results.map((r) => r.status)).toEqual(["created", "existing", "error"]);
     expect(results[1].profile_id).toBe(profileOf.bea);
     profileOf.nuno = results[0].profile_id!;
@@ -303,7 +313,7 @@ describe("admin functions (people and groups)", () => {
 
   it("group admins add phones; emails work at once only for people they fully manage", async () => {
     const addEmail = (pid: string, name: string, who: Db = as.admin) =>
-      who.rpc("admin_add_contact", { p_profile_id: pid, p_kind: "email", p_value: mail(name) });
+      who.rpc("admin_add_contact", { p_profile_id: pid, p_kind: "email", p_value: mail(name), p_group_id: groupId });
     const pending = async (name: string) =>
       ok(await service.from("profile_emails").select("pending").eq("email", mail(name)).single()).pending;
 
@@ -314,8 +324,11 @@ describe("admin functions (people and groups)", () => {
     expect((await addEmail(profileOf.bea, "hijack")).error).toBeNull();
     expect(await pending("hijack")).toBe(true);
     expect((await addEmail(profileOf.nuno, "carl-adds", as.carl)).error?.code).toBe("42501");
-    const phone = await as.admin.rpc("admin_add_contact", { p_profile_id: profileOf.bea, p_kind: "phone", p_value: "+351 922 222 222" });
+    const phone = await as.admin.rpc("admin_add_contact", { p_profile_id: profileOf.bea, p_kind: "phone", p_value: "+351 922 222 222", p_group_id: groupId });
     expect(phone.error).toBeNull();
+    // Without a group: site admins only.
+    const noGroup = await as.admin.rpc("admin_add_contact", { p_profile_id: profileOf.bea, p_kind: "phone", p_value: "+351 944 444 444" });
+    expect(noGroup.error?.code).toBe("42501");
   });
 
   it("a pending email does not log anyone in until the person approves it", async () => {
@@ -334,10 +347,65 @@ describe("admin functions (people and groups)", () => {
   });
 
   it("the person can reject a pending email", async () => {
-    ok(await as.admin.rpc("admin_add_contact", { p_profile_id: profileOf.bea, p_kind: "email", p_value: mail("nope") }));
+    ok(await as.admin.rpc("admin_add_contact", { p_profile_id: profileOf.bea, p_kind: "email", p_value: mail("nope"), p_group_id: groupId }));
     const row = ok(await service.from("profile_emails").select("id").eq("email", mail("nope")).single());
     expect((await as.bea.rpc("review_email", { p_email_id: row.id, p_approve: false })).error).toBeNull();
     expect(ok(await service.from("profile_emails").select("id").eq("id", row.id))).toHaveLength(0);
+  });
+
+  it("adding someone by email to another group reveals nothing else about them", async () => {
+    // carl runs his own group and adds bea, whose email he knows.
+    const carlGroup = ok(await as.carl.rpc("create_group", { p_name: `Carl ${run}` }));
+    try {
+      const [res] = ok(await as.carl.rpc("import_people", {
+        p_group_ids: [carlGroup],
+        p_rows: [{ first_name: "B", last_name: "B", emails: [mail("bea")], phones: ["+351 955 555 555"], nicknames: ["Bia"] }],
+      })) as ImportResult[];
+      expect(res).toMatchObject({ status: "existing", profile_id: profileOf.bea });
+
+      const emails = ok(await as.carl.from("profile_emails").select("email").eq("profile_id", profileOf.bea));
+      expect(emails.map((e) => e.email)).toEqual([mail("bea")]); // only the one he typed
+      const phones = ok(await as.carl.from("profile_phones").select("phone").eq("profile_id", profileOf.bea));
+      expect(phones.map((p) => p.phone)).toEqual(["+351 955 555 555"]); // not G's phones
+      // ...and G's admin does not see what carl added in his group.
+      const adminPhones = ok(await as.admin.from("profile_phones").select("phone").eq("profile_id", profileOf.bea));
+      expect(adminPhones.map((p) => p.phone)).not.toContain("+351 955 555 555");
+      const adminNicks = ok(await as.admin.from("profile_nicknames").select("nickname").eq("profile_id", profileOf.bea));
+      expect(adminNicks.map((n) => n.nickname)).not.toContain("Bia");
+
+      // Adding to several groups at once needs admin rights in every one of them.
+      const both = { p_group_ids: [carlGroup, groupId], p_rows: [{ first_name: "Two", last_name: `Groups ${run}`, phones: ["+351 966 666 666"], nicknames: ["Dois"] }] };
+      expect((await as.carl.rpc("import_people", both)).error?.code).toBe("42501");
+      ok(await service.from("group_members").insert({ group_id: carlGroup, profile_id: profileOf.admin, role: "admin" }));
+      const [two] = ok(await as.admin.rpc("import_people", both)) as ImportResult[];
+      const groupsOf = ok(await service.from("group_members").select("group_id").eq("profile_id", two.profile_id!));
+      expect(groupsOf.map((g) => g.group_id).sort()).toEqual([carlGroup, groupId].sort());
+      const twoPhone = ok(await service.from("profile_phones").select("shared_with").eq("profile_id", two.profile_id!).single());
+      expect([...twoPhone.shared_with].sort()).toEqual([carlGroup, groupId].sort());
+      const twoNicks = ok(await service.from("profile_nicknames").select("group_id").eq("profile_id", two.profile_id!));
+      expect(twoNicks.map((n) => n.group_id).sort()).toEqual([carlGroup, groupId].sort());
+      await service.from("profiles").delete().eq("id", two.profile_id!);
+      await service.from("group_members").delete().eq("group_id", carlGroup).eq("profile_id", profileOf.admin);
+
+      // bea decides to share her G phone with carl's group too; carl can't change her sharing.
+      const gPhone = ok(await service.from("profile_phones").select("id, shared_with")
+        .eq("profile_id", profileOf.bea).eq("phone", "+351 900 000 000").single());
+      expect((await as.carl.rpc("set_contact_sharing", { p_kind: "phone", p_id: gPhone.id, p_group_ids: [carlGroup] })).error?.code).toBe("42501");
+      ok(await as.bea.rpc("set_contact_sharing", { p_kind: "phone", p_id: gPhone.id, p_group_ids: [groupId, carlGroup] }));
+      expect(await count(as.carl.from("profile_phones").select("id").eq("id", gPhone.id))).toBe(1);
+      ok(await as.bea.rpc("set_contact_sharing", { p_kind: "phone", p_id: gPhone.id, p_group_ids: [groupId] }));
+      expect(await count(as.carl.from("profile_phones").select("id").eq("id", gPhone.id))).toBe(0);
+
+      // A group admin can take a contact out of their own group, not out of someone else's.
+      const email = ok(await service.from("profile_emails").select("id").eq("email", mail("bea")).single());
+      expect((await as.admin.rpc("unshare_contact", { p_kind: "email", p_id: email.id, p_group_id: carlGroup })).error?.code).toBe("42501");
+      ok(await as.carl.rpc("unshare_contact", { p_kind: "email", p_id: email.id, p_group_id: carlGroup }));
+      expect(await count(as.carl.from("profile_emails").select("id").eq("id", email.id))).toBe(0);
+      expect(await count(as.admin.from("profile_emails").select("id").eq("id", email.id))).toBe(1);
+    } finally {
+      await service.from("profile_phones").delete().eq("profile_id", profileOf.bea).eq("phone", "+351 955 555 555");
+      await service.from("groups").delete().eq("id", carlGroup);
+    }
   });
 
   it("lists the groups someone administers and whether people have logged in", async () => {
@@ -364,3 +432,74 @@ describe("admin functions (people and groups)", () => {
   });
 });
 
+
+describe("creating sessions from ticket PDFs", () => {
+  const screening = (title: string) => ({
+    film_title: title, film_format: "IMAX", cinema: "Cinemas NOS Test", room: "Sala 1",
+    starts_at: "2030-02-01T21:00:00Z", ends_at: "2030-02-01T23:30:00Z",
+  });
+  const ticket = (row: string, seat: number, code: string) => ({
+    nos_uuid: code, row, seat, ticket_type: "Normal", price_cents: 750, page: 0, top: 210, sha256: "abc",
+  });
+  const created: string[] = [];
+  afterAll(async () => {
+    if (created.length) await service.from("sessions").delete().in("id", created);
+  });
+
+  it("follows the group's 'who can create sessions' setting", async () => {
+    expect(ok(await as.admin.rpc("my_session_groups")).map((g) => g.id)).toContain(groupId);
+    expect(ok(await as.carl.rpc("my_session_groups"))).toHaveLength(0);
+    const denied = await as.carl.rpc("create_session", { p_session: screening("Nope"), p_group_ids: [groupId] });
+    expect(denied.error?.code).toBe("42501");
+    expect((await as.dora.rpc("create_session", { p_session: screening("Nope"), p_group_ids: [] })).error?.code).toBe("22023");
+
+    ok(await service.from("groups").update({ session_creation: "members" }).eq("id", groupId));
+    try {
+      expect(ok(await as.carl.rpc("my_session_groups")).map((g) => g.id)).toContain(groupId);
+    } finally {
+      ok(await service.from("groups").update({ session_creation: "admins" }).eq("id", groupId));
+    }
+  });
+
+  it("creates the session, hosts it, and adds tickets once", async () => {
+    const sid = ok(await as.admin.rpc("create_session", { p_session: screening(`Upload ${run}`), p_group_ids: [groupId] }));
+    created.push(sid);
+    expect(ok(await as.admin.rpc("is_host", { p_session_id: sid }))).toBe(true);
+    expect(ok(await as.bea.rpc("is_host", { p_session_id: sid }))).toBe(false);
+    const lists = ok(await service.from("session_lists").select("is_main").eq("session_id", sid));
+    expect(lists).toEqual([{ is_main: true }]);
+
+    const code = (n: number) => `${run}-ticket-${n}`;
+    const args = { p_session_id: sid, p_files: [{ sha256: "abc" }], p_tickets: [ticket("J", 15, code(1)), ticket("J", 16, code(2))] };
+    const first = ok(await as.admin.rpc("add_session_tickets", args)) as {
+      files: { id: string; storage_path: string }[];
+      tickets: { status: string; id: string }[];
+    };
+    expect(first.tickets.map((t) => t.status)).toEqual(["created", "created"]);
+    expect(first.files[0].storage_path).toBe(`${sid}/${first.files[0].id}.pdf`);
+    const again = ok(await as.admin.rpc("add_session_tickets", args)) as typeof first;
+    expect(again.tickets.map((t) => t.status)).toEqual(["existing", "existing"]);
+    expect(again.files[0].id).toBe(first.files[0].id);
+    const prices = ok(await as.admin.from("ticket_prices").select("price_cents").in("ticket_id", first.tickets.map((t) => t.id)));
+    expect(prices).toHaveLength(2);
+
+    // Members can't add tickets; the same ticket can't go into another session.
+    expect((await as.bea.rpc("add_session_tickets", args)).error?.code).toBe("42501");
+    const sid2 = ok(await as.admin.rpc("create_session", { p_session: screening(`Other ${run}`), p_group_ids: [groupId] }));
+    created.push(sid2);
+    const dup = await as.admin.rpc("add_session_tickets", { ...args, p_session_id: sid2 });
+    expect(dup.error?.code).toBe("P0409");
+
+    // find_tickets: hosts see where a code is; outsiders only that it exists.
+    const seen = ok(await as.admin.rpc("find_tickets", { p_uuids: [code(1), "nope"] }));
+    expect(seen).toEqual([{ nos_uuid: code(1), session_id: sid }]);
+    expect(ok(await as.dora.rpc("find_tickets", { p_uuids: [code(1)] }))).toEqual([{ nos_uuid: code(1), session_id: null }]);
+  });
+
+  it("a session keeps at least one group", async () => {
+    const sid = ok(await as.admin.rpc("create_session", { p_session: screening(`Groups ${run}`), p_group_ids: [groupId] }));
+    created.push(sid);
+    const last = await as.admin.rpc("set_session_group", { p_session_id: sid, p_group_id: groupId, p_linked: false });
+    expect(last.error?.code).toBe("P0422");
+  });
+});

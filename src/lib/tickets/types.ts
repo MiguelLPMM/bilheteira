@@ -50,20 +50,31 @@ export interface Ticket {
   page: number;
   /** Top of the seat block to cut, top-down points (text block top − 5). */
   top: number;
+  /** Bands (source page + top-down range) stacked to make this cut ticket: header, the
+   *  seat's type line, the seat block, footer. */
+  bands: TicketBand[];
   /** Identifier of the source PDF chosen by the caller (file name, storage id…). */
   sourceId: string;
 }
 
+export interface TicketBand {
+  /** 0-based page index in the source PDF. */
+  page: number;
+  from: number;
+  to: number;
+}
+
 export interface ParsedPage {
   page: number;
-  screening: ScreeningInfo;
+  /** Null on continuation pages, which NOS prints without the header. */
+  screening: ScreeningInfo | null;
   tickets: Ticket[];
 }
 
 export interface ParsedPdf {
   sourceId: string;
   pages: ParsedPage[];
-  /** Screening of the first page; all pages of one NOS purchase share it. */
+  /** Screening from the header page; all pages of one NOS purchase share it. */
   screening: ScreeningInfo;
   tickets: Ticket[];
 }

@@ -7,22 +7,16 @@ import {
   pushGraphicsState,
   rectangle,
 } from "pdf-lib";
-import { NOS_LAYOUT, TICKET_HEIGHT } from "./layout";
+import { NOS_LAYOUT } from "./layout";
 import type { Ticket } from "./types";
-
-type Band = readonly [number, number];
-
-/** Bands (top-down) that make up one cut ticket: header, the seat block, footer. */
-export function ticketBands(top: number): Band[] {
-  return [NOS_LAYOUT.header, [top, top + NOS_LAYOUT.seatBlockHeight], NOS_LAYOUT.footer];
-}
 
 /**
  * Build one PDF with one cut ticket per page, in the given order.
  * `sources` maps Ticket.sourceId → original PDF bytes.
  *
- * Each source page is embedded once and drawn three times under a clip rectangle, so images
- * (logo, barcodes, QR) are stored once and the output stays vector.
+ * Each ticket is its bands (header, type line, seat block, footer) stacked top to bottom.
+ * Each source page is embedded once and drawn once per band under a clip rectangle, so
+ * images (logo, barcodes, QR) are stored once and the output stays vector.
  */
 export async function buildTicketsPdf(
   tickets: Ticket[],
@@ -32,30 +26,34 @@ export async function buildTicketsPdf(
   const loaded = new Map<string, PDFDocument>();
   const embedded = new Map<string, { page: PDFEmbeddedPage; height: number }>();
 
-  for (const t of tickets) {
-    const key = `${t.sourceId}#${t.page}`;
+  const embed = async (sourceId: string, pageIndex: number) => {
+    const key = `${sourceId}#${pageIndex}`;
     let emb = embedded.get(key);
     if (!emb) {
-      let src = loaded.get(t.sourceId);
+      let src = loaded.get(sourceId);
       if (!src) {
-        const bytes = sources.get(t.sourceId);
-        if (!bytes) throw new Error(`PDF de origem em falta: ${t.sourceId}`);
+        const bytes = sources.get(sourceId);
+        if (!bytes) throw new Error(`PDF de origem em falta: ${sourceId}`);
         src = await PDFDocument.load(bytes);
-        loaded.set(t.sourceId, src);
+        loaded.set(sourceId, src);
       }
-      const srcPage = src.getPage(t.page);
+      const srcPage = src.getPage(pageIndex);
       emb = { page: await out.embedPage(srcPage), height: srcPage.getHeight() };
       embedded.set(key, emb);
     }
+    return emb;
+  };
 
+  for (const t of tickets) {
     const W = NOS_LAYOUT.width;
-    const H = TICKET_HEIGHT;
+    const H = t.bands.reduce((sum, b) => sum + (b.to - b.from), 0);
     const page = out.addPage([W, H]);
     let y0 = 0; // top-down position of the current band on the output page
-    for (const [a, b] of ticketBands(t.top)) {
-      const h = b - a;
+    for (const band of t.bands) {
+      const emb = await embed(t.sourceId, band.page);
+      const h = band.to - band.from;
       page.pushOperators(pushGraphicsState(), rectangle(0, H - y0 - h, W, h), clip(), endPath());
-      page.drawPage(emb.page, { x: 0, y: H - emb.height - y0 + a });
+      page.drawPage(emb.page, { x: 0, y: H - emb.height - y0 + band.from });
       page.pushOperators(popGraphicsState());
       y0 += h;
     }

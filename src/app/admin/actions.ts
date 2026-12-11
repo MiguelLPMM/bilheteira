@@ -8,7 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
 
-export type AdminError = "forbidden" | "invalid" | "taken" | "lastAdmin" | "rateLimit" | "generic";
+export type AdminError = "forbidden" | "invalid" | "taken" | "lastAdmin" | "lastGroup" | "rateLimit" | "generic";
 export type AdminResult = { ok: true } | { ok: false; error: AdminError };
 export type ImportResult = { status: "created" | "existing" | "error"; profile_id?: string; error?: string };
 
@@ -136,11 +136,15 @@ export async function addToGroup(groupId: string, profileId: string): Promise<Ad
 // People ----------------------------------------------------------------------
 
 /** Add people to a group (or to no group: site admins). Existing emails reuse the person. */
+/** Add people to one or more groups (none = site admins only). */
 export async function importPeople(
-  groupId: string | null,
+  groupIds: string[],
   rows: PersonRow[],
 ): Promise<{ ok: true; results: ImportResult[] } | { ok: false; error: AdminError }> {
-  if (groupId ? !(await canAdminGroup(groupId)) : !(await isSiteAdmin())) return { ok: false, error: "forbidden" };
+  const groups = [...new Set(groupIds)];
+  if (groups.length === 0 ? !(await isSiteAdmin()) : !(await Promise.all(groups.map(canAdminGroup))).every(Boolean)) {
+    return { ok: false, error: "forbidden" };
+  }
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > 1000) return { ok: false, error: "invalid" };
   const payload = rows.map((r) => ({
     first_name: clean(r.first_name ?? ""),
@@ -150,9 +154,10 @@ export async function importPeople(
     nicknames: (r.nicknames ?? []).map(clean).filter(Boolean),
   }));
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("import_people", { p_group_id: groupId as string, p_rows: payload }); // null group = none
+  const { data, error } = await supabase.rpc("import_people", { p_group_ids: groups, p_rows: payload });
   if (error) return fail(error) as { ok: false; error: AdminError };
-  refresh(groupId ?? undefined);
+  refresh();
+  groups.forEach((g) => refresh(g));
   return { ok: true, results: (data ?? []) as unknown as ImportResult[] };
 }
 
@@ -165,8 +170,40 @@ export async function addContact(
   const v = kind === "email" ? value.trim().toLowerCase() : clean(value);
   if (kind === "email" ? !EMAIL_RE.test(v) : !PHONE_RE.test(v)) return { ok: false, error: "invalid" };
   const supabase = await createClient();
-  const { error } = await supabase.rpc("admin_add_contact", { p_profile_id: profileId, p_kind: kind, p_value: v });
+  const { error } = await supabase.rpc("admin_add_contact", {
+    p_profile_id: profileId,
+    p_kind: kind,
+    p_value: v,
+    p_group_id: groupId ?? undefined,
+  });
   refresh(groupId ?? undefined, profileId);
+  return fail(error);
+}
+
+/** A group admin stops sharing a contact with their group (the contact itself stays). */
+export async function unshareContact(
+  groupId: string,
+  profileId: string,
+  kind: "email" | "phone",
+  id: string,
+): Promise<AdminResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("unshare_contact", { p_kind: kind, p_id: id, p_group_id: groupId });
+  refresh(groupId, profileId);
+  return fail(error);
+}
+
+/** The person (or a site admin) picks which of the person's groups see a contact. */
+export async function setContactSharing(
+  profileId: string,
+  kind: "email" | "phone",
+  id: string,
+  groupIds: string[],
+): Promise<AdminResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_contact_sharing", { p_kind: kind, p_id: id, p_group_ids: groupIds });
+  refresh(undefined, profileId);
+  revalidatePath("/profile");
   return fail(error);
 }
 

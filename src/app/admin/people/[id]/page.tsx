@@ -6,7 +6,7 @@ import { getMessages } from "@/i18n/server";
 import { requireSiteAdmin } from "@/lib/admin";
 import { createClient } from "@/lib/supabase/server";
 import { addContact, addNickname, deletePerson, removeContact, removeMember, removeNickname } from "../../actions";
-import { AddToGroupForm, InlineAdd, RemoveButton, RenameForm, ReviewEmail } from "../../admin-forms";
+import { AddToGroupForm, InlineAdd, RemoveButton, RenameForm, ReviewEmail, SharingPicker } from "../../admin-forms";
 
 export default async function PersonAdminPage({ params }: PageProps<"/admin/people/[id]">) {
   const { id } = await params;
@@ -17,7 +17,7 @@ export default async function PersonAdminPage({ params }: PageProps<"/admin/peop
   const { data: p } = await supabase
     .from("profiles")
     .select(
-      "id, first_name, last_name, profile_emails!profile_emails_profile_id_fkey(id, email, verified, pending), profile_phones(id, phone), profile_nicknames(id, nickname, group:groups(id, name)), group_members(role, group:groups(id, name))",
+      "id, first_name, last_name, profile_emails!profile_emails_profile_id_fkey(id, email, verified, pending, shared_with), profile_phones(id, phone, shared_with), profile_nicknames(id, nickname, group:groups(id, name)), group_members(role, group:groups(id, name))",
     )
     .eq("id", id)
     .maybeSingle();
@@ -29,6 +29,7 @@ export default async function PersonAdminPage({ params }: PageProps<"/admin/peop
   ]);
   const name = `${p.first_name} ${p.last_name}`;
   const memberOf = new Set(p.group_members.map((g) => g.group?.id));
+  const personGroups = p.group_members.flatMap((g) => (g.group ? [{ id: g.group.id, name: g.group.name }] : []));
   const isMe = id === ctx.user.profile.id;
 
   return (
@@ -45,7 +46,7 @@ export default async function PersonAdminPage({ params }: PageProps<"/admin/peop
       <Section title={m.admin.emails}>
         <ul className="space-y-1 text-sm">
           {p.profile_emails.map((e) => (
-            <li key={e.id} className="flex items-center gap-2">
+            <li key={e.id} className="flex flex-wrap items-center gap-2">
               <span className="break-all">{e.email}</span>
               {e.pending ? (
                 <>
@@ -56,6 +57,7 @@ export default async function PersonAdminPage({ params }: PageProps<"/admin/peop
                 <span className={cls.badge}>{e.verified ? m.profile.verified : m.profile.notVerified}</span>
               )}
               <RemoveButton action={removeContact.bind(null, id, "email", e.id)} confirmText={fmt(m.admin.confirmRemove, { name: e.email })} />
+              <SharingPicker profileId={id} kind="email" id={e.id} groups={personGroups} shared={e.shared_with} />
             </li>
           ))}
         </ul>
@@ -65,9 +67,10 @@ export default async function PersonAdminPage({ params }: PageProps<"/admin/peop
       <Section title={m.admin.phones}>
         <ul className="space-y-1 text-sm">
           {p.profile_phones.map((ph) => (
-            <li key={ph.id} className="flex items-center gap-2">
+            <li key={ph.id} className="flex flex-wrap items-center gap-2">
               {ph.phone}
               <RemoveButton action={removeContact.bind(null, id, "phone", ph.id)} />
+              <SharingPicker profileId={id} kind="phone" id={ph.id} groups={personGroups} shared={ph.shared_with} />
             </li>
           ))}
         </ul>

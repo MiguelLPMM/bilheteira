@@ -16,7 +16,7 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 1     | Ticket engine (parse, sort, cut, merge, PNG)      | done        |
 | 2     | Database schema, permissions, storage             | done        |
 | 3     | Login, profile, language and theme                | done        |
-| 4     | Admin: people, groups, upload, list, assignments  | in progress (people & groups done) |
+| 4     | Admin: people, groups, upload, list, assignments  | in progress (people, groups, session upload done) |
 | 5     | User: sessions, countdown, tickets                |             |
 | 6+    | Timeline, PWA, push, calendar, posters, Gmail import |          |
 
@@ -35,7 +35,7 @@ npm run dev                  # http://localhost:3000
 |---------------------|----------------------------------------------|
 | `npm run dev`       | Development server                           |
 | `npm run build`     | Production build                             |
-| `npm test`          | Unit tests: ticket engine, CSV reader (Vitest) |
+| `npm test`          | Unit tests: ticket engine, CSV reader, date formats (Vitest) |
 | `npm run typecheck` | TypeScript check                             |
 | `npm run lint`      | ESLint                                       |
 | `npm run test:db`   | Permission tests against the Supabase project in `.env.local` (creates and deletes temporary users and data) |
@@ -58,6 +58,8 @@ for a custom selection, copy to clipboard and share. It returns 404 in productio
 | `src/app/auth/`           | Google sign-in callback, logout |
 | `src/app/profile/`        | Own profile: see data, add emails (verified with a code), phones, nicknames, set a password |
 | `src/app/admin/`          | Admin: groups (settings, members, roles, contacts, group nicknames, add person, CSV import) and, for site admins, all people |
+| `src/app/sessions/`       | New session from NOS PDFs (`new/`), session management (`[id]/manage/`): tickets, add PDFs, NOS link, groups, hosts, visibility, delete |
+| `src/lib/format.ts`       | Session date/time (both days written out when it runs past midnight) and prices |
 | `src/lib/admin.ts`        | `getAdminContext()` / `requireAdmin()`: which groups the user administers |
 | `src/lib/people-csv.ts`   | Reads a people list exported from Excel/Sheets as CSV (PT or EN headers, `;` or `,`) |
 | `src/components/ui.tsx`   | Shared styles and small layout pieces |
@@ -82,15 +84,19 @@ Runs in the browser and in Node; pdf.js is passed in (`loadPdfjs()` in the brows
 |--------------|----------------------------------------------------------------------|
 | `parse.ts`   | Reads every page: cinema, title, format, room, date, start, expected end, ticket type, price, row, seat, ticket UUID and cut position |
 | `group.ts`   | Sort (row, then seat), runs of consecutive seats, the four grouping modes, file names |
-| `pdf.ts`     | Cuts tickets (header + seat block + footer) into vector PDFs; merges PDFs |
+| `pdf.ts`     | Cuts tickets (header + type line + seat block + footer) into vector PDFs; merges PDFs |
 | `render.ts`  | Renders a PDF page to a canvas (PNG at 3×, ~216 dpi)                  |
 | `time.ts`    | Europe/Lisbon wall time → instants; end after midnight → next day     |
-| `layout.ts`  | Cut positions for the NOS ticket layout                               |
+| `layout.ts`  | Measurements for cutting the NOS ticket layout                        |
 | `browser.ts` | Browser helpers: pdf.js loader, PNG blob, download, copy, share       |
 
 Notes:
 
-- A NOS purchase PDF holds 1–6 tickets, two per A4 page; all pages are read.
+- A NOS purchase PDF holds 1–6 tickets, up to two per A4 page; all pages are read.
+- NOS prints the header (cinema, film, room/time/date) on the first page only and the footer
+  on the last page only; some purchases repeat the "type  price" line above every seat. Every
+  cut position is measured from the text, so each cut ticket gets the first page's header, its
+  own type line and seat block, and the last page's footer.
 
 ### Tests
 
@@ -102,6 +108,9 @@ The tests use real ticket PDFs. Those are valid tickets, so **PDFs are never com
 fixtures/doomsday/
   *.pdf                                   original NOS purchase PDFs
   expected/{all,row,split,single}/*.pdf   reference cut tickets (names and pixels are compared)
+fixtures/odisseia/
+  1lugar.pdf                              a one-seat purchase
+  6lugares.pdf                            a three-page purchase (header and footer on one page each)
 ```
 
 Tests that need the PDFs are skipped when the folder is missing.
@@ -132,20 +141,38 @@ migration that has already been applied; add a new one.
 - *Ticket files* (PDF/PNG) open for hosts, and for people on the list according to the list's
   ticket access: `all`, `own`, or `own_plus` (own + granted).
 - A *profile* (name, nicknames) is visible to people who share a group or a session.
-- *Contacts* (emails, phones) are visible to the person, site admins, admins of their groups
-  and hosts of their sessions; to fellow group members only if the group allows it
-  (`groups.contacts_visible_to_members`, off by default); to people on the same session unless
-  the session disables it (`sessions.contacts_visible_to_attendees`, on by default).
+- *Contacts* (emails, phones) are shared per group (`shared_with`). The person and site
+  admins see them all. Through a group, only contacts shared with that group are seen: by its
+  admins, and by its members if the group allows it (`groups.contacts_visible_to_members`, off
+  by default). Hosts and people on a session (unless `sessions.contacts_visible_to_attendees`
+  is off) see contacts shared with a group linked to the session. A group admin's additions are
+  shared with their group only, so adding someone by an email you know reveals nothing else.
+  Contacts a person adds themselves start private; they pick the groups on their profile
+  (`set_contact_sharing`). A group admin can take a contact out of their group
+  (`unshare_contact`) but only the person or a site admin deletes it. Admin pages show
+  everything the viewer can see about a person (through any group or session) and tag what is
+  not shared with the group being viewed.
 - Logging in with an email that belongs to a profile links the login to it automatically
   (also when the email is added to the profile later). Every listed email is trusted: admins
   add them, or the person confirms them with a code.
 
 **Admin functions** (RPCs that check permissions themselves): `create_group` (anyone with a
-profile; becomes its admin; 3 per hour, 10 per day), `import_people` (add people to a
-group; an email that already exists reuses that person), `admin_add_contact` (group admins add
+profile; becomes its admin; 3 per hour, 10 per day), `import_people` (add people to one
+or more groups — the form and CSV import let you tick them; an email that already exists
+reuses that person and shares just that email; phones and nicknames from the row go to the
+chosen groups), `admin_add_contact` (group admins add
 phones; an email they add stays *pending* — unusable for login — until the person or a site
 admin approves it with `review_email`, unless the person never logged in and is only in groups
 that admin runs), `my_admin_groups`, `profile_has_login`.
+
+**Session functions**: `create_session` (follows each group's "who can create sessions"
+setting; the creator becomes host and an empty main list is made), `add_session_tickets`
+(hosts; a ticket already in the session is reused, one in another session is refused),
+`find_tickets` (is this NOS ticket code already uploaded?), `set_session_group`,
+`my_session_groups`, `is_host`.
+
+**Uploading tickets** happens in the browser: the PDFs are read and each seat is cut into its
+own PDF and PNG there, then uploaded with the user's login (storage rules allow hosts only).
 
 **Storage** (private buckets): `originals/<session_id>/<file_id>.pdf` and
 `tickets/<session_id>/<ticket_id>.pdf|png`, read through short-lived signed URLs.

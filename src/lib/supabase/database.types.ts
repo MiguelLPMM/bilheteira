@@ -238,6 +238,7 @@ export type Database = {
           id: string
           pending: boolean
           profile_id: string
+          shared_with: string[]
           verified: boolean
         }
         ComputedFields: never
@@ -248,6 +249,7 @@ export type Database = {
           id?: string
           pending?: boolean
           profile_id: string
+          shared_with?: string[]
           verified?: boolean
         }
         Update: {
@@ -257,6 +259,7 @@ export type Database = {
           id?: string
           pending?: boolean
           profile_id?: string
+          shared_with?: string[]
           verified?: boolean
         }
         Relationships: [
@@ -349,6 +352,7 @@ export type Database = {
           id: string
           phone: string
           profile_id: string
+          shared_with: string[]
         }
         ComputedFields: never
         Insert: {
@@ -356,12 +360,14 @@ export type Database = {
           id?: string
           phone: string
           profile_id: string
+          shared_with?: string[]
         }
         Update: {
           created_at?: string
           id?: string
           phone?: string
           profile_id?: string
+          shared_with?: string[]
         }
         Relationships: [
           {
@@ -806,16 +812,57 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_session_tickets: {
+        Args: { p_files: Json; p_session_id: string; p_tickets: Json }
+        Returns: Json
+      }
       admin_add_contact: {
-        Args: { p_kind: string; p_profile_id: string; p_value: string }
+        Args: {
+          p_group_id?: string
+          p_kind: string
+          p_profile_id: string
+          p_value: string
+        }
         Returns: undefined
       }
       create_group: { Args: { p_name: string }; Returns: string }
+      create_session: {
+        Args: { p_group_ids: string[]; p_session: Json }
+        Returns: string
+      }
+      find_tickets: {
+        Args: { p_uuids: string[] }
+        Returns: {
+          nos_uuid: string
+          session_id: string
+        }[]
+      }
       import_people: {
-        Args: { p_group_id: string; p_rows: Json }
+        Args: { p_group_ids: string[]; p_rows: Json }
         Returns: Json
       }
+      is_host: { Args: { p_session_id: string }; Returns: boolean }
       my_admin_groups: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          contacts_visible_to_members: boolean
+          created_at: string
+          created_by: string | null
+          free_seat_joining: Database["public"]["Enums"]["group_permission"]
+          id: string
+          name: string
+          session_creation: Database["public"]["Enums"]["group_permission"]
+          swap_policy: Database["public"]["Enums"]["swap_policy"]
+          ticket_adding: Database["public"]["Enums"]["group_permission"]
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "groups"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      my_session_groups: {
         Args: Record<PropertyKey, never>
         Returns: {
           contacts_visible_to_members: boolean
@@ -838,6 +885,18 @@ export type Database = {
       profile_has_login: { Args: { p_profile_id: string }; Returns: boolean }
       review_email: {
         Args: { p_approve: boolean; p_email_id: string }
+        Returns: undefined
+      }
+      set_contact_sharing: {
+        Args: { p_group_ids: string[]; p_id: string; p_kind: string }
+        Returns: undefined
+      }
+      set_session_group: {
+        Args: { p_group_id: string; p_linked: boolean; p_session_id: string }
+        Returns: undefined
+      }
+      unshare_contact: {
+        Args: { p_group_id: string; p_id: string; p_kind: string }
         Returns: undefined
       }
     }

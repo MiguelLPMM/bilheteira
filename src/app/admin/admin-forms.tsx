@@ -15,6 +15,7 @@ import {
   importPeople,
   renamePerson,
   reviewEmail,
+  setContactSharing,
   setMemberRole,
   updateGroup,
 } from "./actions";
@@ -25,6 +26,7 @@ function errorText(error: AdminError, m: Messages): string {
     case "taken": return m.admin.errorTaken;
     case "lastAdmin": return m.admin.lastAdmin;
     case "rateLimit": return m.admin.errorRateLimit;
+    case "lastGroup": return m.session.lastGroup;
     case "invalid": return m.admin.errorInvalid;
     default: return m.admin.errorGeneric;
   }
@@ -49,6 +51,55 @@ function useAction() {
 const splitList = (s: string) => s.split(/[,;|]/).map((x) => x.trim()).filter(Boolean);
 
 // Generic pieces ----------------------------------------------------------------
+
+/** Toggle which groups see one email/phone. Saves on every click. */
+export function SharingPicker({
+  profileId,
+  kind,
+  id,
+  groups,
+  shared,
+}: {
+  profileId: string;
+  kind: "email" | "phone";
+  id: string;
+  groups: { id: string; name: string }[];
+  shared: string[];
+}) {
+  const { m, pending, error, run } = useAction();
+  const [on, setOn] = useState(() => new Set(shared.filter((g) => groups.some((x) => x.id === g))));
+  if (groups.length === 0) return <span className="text-xs text-muted">{m.profile.onlyYou}</span>;
+  const toggle = (g: string) => {
+    const next = new Set(on);
+    if (next.has(g)) next.delete(g);
+    else next.add(g);
+    const before = on;
+    setOn(next);
+    run(() => setContactSharing(profileId, kind, id, [...next]).then((r) => {
+      if (!r.ok) setOn(before);
+      return r;
+    }));
+  };
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1 text-xs">
+      <span className="text-muted">{on.size ? m.profile.visibleIn : m.profile.onlyYou}</span>
+      {groups.map((g) => (
+        <button
+          key={g.id}
+          type="button"
+          disabled={pending}
+          aria-pressed={on.has(g.id)}
+          onClick={() => toggle(g.id)}
+          className={`rounded-full border px-2 py-0.5 ${on.has(g.id) ? "border-accent bg-accent text-accent-foreground" : "border-border text-muted line-through"}`}
+        >
+          {g.name}
+        </button>
+      ))}
+      {error && <span role="alert" className="text-red-600 dark:text-red-400">{error}</span>}
+    </span>
+  );
+}
+
 
 /** One text field + button; `action` is usually a bound server action. */
 export function InlineAdd({
@@ -85,6 +136,41 @@ export function InlineAdd({
         <button className={cls.button} disabled={pending || !value.trim()}>{m.profile.add}</button>
       </div>
       {note && <p className="text-xs text-muted">{note}</p>}
+      <Feedback error={error} />
+    </form>
+  );
+}
+
+/** Pick one option from a list and run an action with it (e.g. add a group or a host). */
+export function SelectAdd({
+  options,
+  action,
+  label,
+}: {
+  options: { id: string; name: string }[];
+  action: (id: string) => Promise<AdminResult>;
+  label: string;
+}) {
+  const { pending, error, run } = useAction();
+  const [value, setValue] = useState(options[0]?.id ?? "");
+  if (options.length === 0) return null;
+  const current = options.some((o) => o.id === value) ? value : options[0].id;
+  return (
+    <form
+      className="space-y-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => action(current));
+      }}
+    >
+      <div className="flex gap-2">
+        <select className={cls.input} value={current} onChange={(e) => setValue(e.target.value)} aria-label={label}>
+          {options.map((o) => (
+            <option key={o.id} value={o.id}>{o.name}</option>
+          ))}
+        </select>
+        <button className={cls.button} disabled={pending}>{label}</button>
+      </div>
       <Feedback error={error} />
     </form>
   );
@@ -261,10 +347,58 @@ function ImportSummary({ results }: { results: ImportResult[] }) {
   );
 }
 
-/** Add one person (to a group, or to no group for site admins). */
-export function AddPersonForm({ groupId }: { groupId: string | null }) {
+type GroupOption = { id: string; name: string };
+
+/** Checkboxes for the groups people are added to. */
+function GroupChecks({
+  groups,
+  value,
+  onChange,
+  allowNone,
+}: {
+  groups: GroupOption[];
+  value: string[];
+  onChange: (v: string[]) => void;
+  allowNone: boolean;
+}) {
+  const { m } = useI18n();
+  return (
+    <fieldset className="space-y-1">
+      <legend className="text-sm font-medium">{m.admin.addToGroups}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {groups.map((g) => (
+          <label key={g.id} className="inline-flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={value.includes(g.id)}
+              onChange={(e) => onChange(e.target.checked ? [...value, g.id] : value.filter((x) => x !== g.id))}
+            />
+            {g.name}
+          </label>
+        ))}
+      </div>
+      {value.length === 0 && (
+        <p className={`text-xs ${allowNone ? "text-muted" : "text-red-600 dark:text-red-400"}`}>
+          {allowNone ? m.admin.noGroupChosen : m.admin.pickGroups}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+/** Add one person to the chosen groups (no group: site admins only). */
+export function AddPersonForm({
+  groups,
+  defaultGroups,
+  allowNone,
+}: {
+  groups: GroupOption[];
+  defaultGroups: string[];
+  allowNone: boolean;
+}) {
   const { m } = useI18n();
   const [pending, start] = useTransition();
+  const [chosen, setChosen] = useState(defaultGroups);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ first: "", last: "", emails: "", phones: "", nicknames: "" });
   const [error, setError] = useState("");
@@ -305,7 +439,7 @@ export function AddPersonForm({ groupId }: { groupId: string | null }) {
           nicknames: splitList(f.nicknames),
         };
         start(async () => {
-          const r = await importPeople(groupId, [row]);
+          const r = await importPeople(chosen, [row]);
           if (!r.ok) return setError(errorText(r.error, m));
           const res = r.results[0];
           if (res?.status === "error") return setError(m.admin.errorGeneric + (res.error ? ` (${res.error})` : ""));
@@ -325,8 +459,9 @@ export function AddPersonForm({ groupId }: { groupId: string | null }) {
       {field("phones", m.admin.phones)}
       {field("nicknames", m.admin.nicknames)}
       <p className="text-xs text-muted">{m.admin.multiHelp}</p>
+      <GroupChecks groups={groups} value={chosen} onChange={setChosen} allowNone={allowNone} />
       <div className="flex items-center gap-2">
-        <button className={cls.button} disabled={pending}>{m.profile.add}</button>
+        <button className={cls.button} disabled={pending || (!allowNone && chosen.length === 0)}>{m.profile.add}</button>
         <button type="button" className={cls.ghost} onClick={() => setOpen(false)}>{m.admin.cancel}</button>
       </div>
       <Feedback error={error} />
@@ -334,10 +469,19 @@ export function AddPersonForm({ groupId }: { groupId: string | null }) {
   );
 }
 
-/** Pick a CSV, preview what was understood, then import it. */
-export function CsvImport({ groupId }: { groupId: string | null }) {
+/** Pick a CSV, preview what was understood, choose groups, then import it. */
+export function CsvImport({
+  groups,
+  defaultGroups,
+  allowNone,
+}: {
+  groups: GroupOption[];
+  defaultGroups: string[];
+  allowNone: boolean;
+}) {
   const { m } = useI18n();
   const [pending, start] = useTransition();
+  const [chosen, setChosen] = useState(defaultGroups);
   const [parsed, setParsed] = useState<ParsedPeople | null>(null);
   const [error, setError] = useState("");
   const [results, setResults] = useState<ImportResult[] | null>(null);
@@ -420,12 +564,14 @@ export function CsvImport({ groupId }: { groupId: string | null }) {
             <ImportSummary results={results} />
           ) : (
             parsed.rows.length > 0 && (
+              <>
+              <GroupChecks groups={groups} value={chosen} onChange={setChosen} allowNone={allowNone} />
               <button
                 className={cls.button}
-                disabled={pending}
+                disabled={pending || (!allowNone && chosen.length === 0)}
                 onClick={() =>
                   start(async () => {
-                    const r = await importPeople(groupId, parsed.rows);
+                    const r = await importPeople(chosen, parsed.rows);
                     if (!r.ok) return setError(errorText(r.error, m));
                     setError("");
                     setResults(r.results);
@@ -434,6 +580,7 @@ export function CsvImport({ groupId }: { groupId: string | null }) {
               >
                 {fmt(m.admin.import, { n: parsed.rows.length })}
               </button>
+              </>
             )
           )}
           <Feedback error={error} />

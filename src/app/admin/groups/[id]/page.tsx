@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Page, Section, cls } from "@/components/ui";
-import { fmt } from "@/i18n/messages";
+import { fmt, type Messages } from "@/i18n/messages";
 import { getMessages } from "@/i18n/server";
 import { requireAdmin } from "@/lib/admin";
 import { createClient } from "@/lib/supabase/server";
-import { addContact, addNickname, removeMember, removeNickname } from "../../actions";
+import { addContact, addNickname, removeMember, removeNickname, unshareContact } from "../../actions";
 import { AddPersonForm, CsvImport, GroupSettingsForm, InlineAdd, RemoveButton, RoleSelect } from "../../admin-forms";
 
 export default async function GroupAdminPage({ params }: PageProps<"/admin/groups/[id]">) {
@@ -29,8 +29,10 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
   const ids = members.map((p) => p.id);
 
   const [emails, phones, nicknames, logins] = await Promise.all([
-    supabase.from("profile_emails").select("id, profile_id, email, pending").in("profile_id", ids).order("created_at"),
-    supabase.from("profile_phones").select("id, profile_id, phone").in("profile_id", ids).order("created_at"),
+    // Everything I can see about these people (also through other groups or sessions);
+    // contacts not shared with this group are marked, since others here don't see them.
+    supabase.from("profile_emails").select("id, profile_id, email, pending, shared_with").in("profile_id", ids).order("created_at"),
+    supabase.from("profile_phones").select("id, profile_id, phone, shared_with").in("profile_id", ids).order("created_at"),
     supabase
       .from("profile_nicknames")
       .select("id, profile_id, nickname, group_id")
@@ -84,13 +86,24 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
                 <details className="mt-1">
                   <summary className="cursor-pointer text-sm text-muted">{m.admin.contacts}</summary>
 
+                  <p className="mt-2 text-xs text-muted">{m.admin.contactsScopeHelp}</p>
                   <div className="mt-3 grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1">
                       <h3 className="text-sm font-medium">{m.admin.emails}</h3>
                       <ul className="text-sm">
                         {of(emails.data, p.id).map((e) => (
-                          <li key={e.id} className="break-all">
-                            {e.email} {e.pending && <span className={cls.badge}>{m.admin.pending}</span>}
+                          <li key={e.id} className="flex items-center gap-2">
+                            <span className="break-all">{e.email}</span>
+                            {e.pending && <span className={cls.badge}>{m.admin.pending}</span>}
+                            {e.shared_with.includes(id) ? (
+                              <RemoveButton
+                                action={unshareContact.bind(null, id, p.id, "email", e.id)}
+                                confirmText={fmt(m.admin.confirmUnshare, { name: e.email })}
+                                label={m.admin.unshare}
+                              />
+                            ) : (
+                              <NotSharedHere m={m} />
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -104,7 +117,20 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
                     <div className="space-y-1">
                       <h3 className="text-sm font-medium">{m.admin.phones}</h3>
                       <ul className="text-sm">
-                        {of(phones.data, p.id).map((ph) => <li key={ph.id}>{ph.phone}</li>)}
+                        {of(phones.data, p.id).map((ph) => (
+                          <li key={ph.id} className="flex items-center gap-2">
+                            {ph.phone}
+                            {ph.shared_with.includes(id) ? (
+                              <RemoveButton
+                                action={unshareContact.bind(null, id, p.id, "phone", ph.id)}
+                                confirmText={fmt(m.admin.confirmUnshare, { name: ph.phone })}
+                                label={m.admin.unshare}
+                              />
+                            ) : (
+                              <NotSharedHere m={m} />
+                            )}
+                          </li>
+                        ))}
                       </ul>
                       <InlineAdd action={addContact.bind(null, id, p.id, "phone")} placeholder={m.admin.addPhone} type="tel" />
                     </div>
@@ -130,12 +156,20 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
             );
           })}
         </ul>
-        <AddPersonForm groupId={id} />
+        <AddPersonForm groups={ctx.groups} defaultGroups={[id]} allowNone={false} />
       </Section>
 
       <Section title={m.admin.importCsv}>
-        <CsvImport groupId={id} />
+        <CsvImport groups={ctx.groups} defaultGroups={[id]} allowNone={false} />
       </Section>
     </Page>
+  );
+}
+
+function NotSharedHere({ m }: { m: Messages }) {
+  return (
+    <span className={cls.badge} title={m.admin.notSharedHereHelp}>
+      {m.admin.notSharedHere}
+    </span>
   );
 }

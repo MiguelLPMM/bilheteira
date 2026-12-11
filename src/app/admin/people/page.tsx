@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AddPersonForm, CsvImport } from "../admin-forms";
 
 export default async function PeopleAdminPage({ searchParams }: PageProps<"/admin/people">) {
-  await requireSiteAdmin("/admin/people");
+  const ctx = await requireSiteAdmin("/admin/people");
   const { q } = await searchParams;
   const query = normalize(typeof q === "string" ? q : "");
   const m = await getMessages();
@@ -68,11 +68,11 @@ export default async function PeopleAdminPage({ searchParams }: PageProps<"/admi
             })}
           </ul>
         )}
-        <AddPersonForm groupId={null} />
+        <AddPersonForm groups={ctx.groups} defaultGroups={[]} allowNone />
       </Section>
 
       <Section title={m.admin.importCsv}>
-        <CsvImport groupId={null} />
+        <CsvImport groups={ctx.groups} defaultGroups={[]} allowNone />
       </Section>
     </Page>
   );

@@ -5,13 +5,14 @@ import type {
   Pdfjs,
   ScreeningInfo,
   TextLine,
+  TicketBand,
   TextPage,
   Ticket,
 } from "./types";
 
 const SEAT_RE = /Fila:\s*(\w+)\s*Lugar:\s*(\d+)/;
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
-const ROOM_RE = /^(Sala.*?)\s*\/\s*(\d{1,2}:\d{2})\s*\/\s*(\d{2})-(\d{2})-(\d{4})/;
+const ROOM_RE = /^(.+?)\s*\/\s*(\d{1,2}:\d{2})\s*\/\s*(\d{2})-(\d{2})-(\d{4})/;
 const END_RE = /fim de filme:\s*(\d{1,2}:\d{2})/i;
 const PRICE_RE = /\s*(\d+)[.,](\d{2})\s*€\s*$/;
 
@@ -63,12 +64,18 @@ function groupLines(items: TextLine[]): TextLine[] {
 
 export class TicketParseError extends Error {}
 
-function parseScreening(lines: TextLine[]): ScreeningInfo & { roomLine: number } {
-  const roomLine = lines.findIndex((l) => ROOM_RE.test(l.text));
+const FOOTER_START_RE = /^(Hora prevista de fim|Ao bilhete podem)/i;
+const FOOTER_END_RE = /^Conserve este bilhete/i;
+
+/** Top of a line's text block, minus the cut margin, snapped to a whole point. */
+const cutTop = (l: TextLine) => Math.round(l.baseline - l.size * NOS_LAYOUT.ascentRatio - NOS_LAYOUT.seatMargin);
+
+/** Header fields, from the page that has the "room / time / date" line. */
+function parseScreening(lines: TextLine[], roomLine: number): Omit<ScreeningInfo, "endTime"> {
   if (roomLine < 2) throw new TicketParseError("Linha da sala/hora/data não encontrada");
   const [, room, startTime, dd, mm, yyyy] = lines[roomLine].text.match(ROOM_RE)!;
 
-  // Line 0 is the cinema; title (possibly wrapped) runs until the "Sala" line.
+  // Line 0 is the cinema; title (possibly wrapped) runs until the room line.
   const cinema = lines[0].text;
   const full = lines
     .slice(1, roomLine)
@@ -80,9 +87,6 @@ function parseScreening(lines: TextLine[]): ScreeningInfo & { roomLine: number }
   const title = (fm ? fm[1] : full).trim();
   const format = fm ? fm[2].trim() : null;
 
-  const endLine = lines.find((l) => END_RE.test(l.text));
-  const endTime = endLine ? endLine.text.match(END_RE)![1].padStart(5, "0") : null;
-
   return {
     cinema,
     title,
@@ -90,65 +94,132 @@ function parseScreening(lines: TextLine[]): ScreeningInfo & { roomLine: number }
     room: room.trim(),
     date: `${yyyy}-${mm}-${dd}`,
     startTime: startTime.padStart(5, "0"),
-    endTime,
-    roomLine,
   };
 }
 
-/** Parse one page of a NOS ticket PDF. Returns null for pages that are not original tickets. */
-export function parseTextPage(page: TextPage, pageIndex: number, sourceId: string): ParsedPage | null {
-  if (page.height < NOS_LAYOUT.minPageHeight) return null;
-  const seatLines = page.lines.filter((l) => SEAT_RE.test(l.text));
-  if (seatLines.length === 0) return null;
-
-  const { roomLine, ...screening } = parseScreening(page.lines);
-
-  // Ticket type + price: the line between the "Sala" line and the first seat.
-  let ticketType: string | null = null;
-  let priceCents: number | null = null;
-  const typeLine = page.lines
-    .slice(roomLine + 1)
-    .find((l) => l.baseline < seatLines[0].baseline && PRICE_RE.test(l.text));
-  if (typeLine) {
-    const m = typeLine.text.match(PRICE_RE)!;
-    priceCents = Number(m[1]) * 100 + Number(m[2]);
-    ticketType = typeLine.text.replace(PRICE_RE, "").trim() || null;
-  }
-
-  const tickets: Ticket[] = seatLines.map((l, i) => {
-    const [, row, seat] = l.text.match(SEAT_RE)!;
-    // The UUID is printed under this seat's barcode, before the next seat block.
-    const nextBaseline = seatLines[i + 1]?.baseline ?? Infinity;
-    const uuidLine = page.lines.find(
-      (u) => u.baseline > l.baseline && u.baseline < nextBaseline && UUID_RE.test(u.text),
-    );
-    const blockTop = l.baseline - l.size * NOS_LAYOUT.ascentRatio;
-    return {
-      uuid: uuidLine ? uuidLine.text.match(UUID_RE)![0].toLowerCase() : null,
-      row,
-      seat: Number(seat),
-      ticketType,
-      priceCents,
-      page: pageIndex,
-      top: blockTop - NOS_LAYOUT.seatMargin,
-      sourceId,
-    };
-  });
-
-  return { page: pageIndex, screening, tickets };
+interface PageScan {
+  roomLine: number;
+  seatLines: TextLine[];
+  footer: { from: number; to: number } | null;
 }
 
-/** Parse a whole NOS ticket PDF (any number of pages). Throws if it holds no tickets. */
+function scanPage(page: TextPage): PageScan | null {
+  if (page.width < NOS_LAYOUT.minPageWidth) return null;
+  const seatLines = page.lines.filter((l) => SEAT_RE.test(l.text));
+  const startIdx = page.lines.findIndex((l) => FOOTER_START_RE.test(l.text));
+  let footer: PageScan["footer"] = null;
+  if (startIdx >= 0) {
+    const rest = page.lines.slice(startIdx);
+    const last = rest.find((l) => FOOTER_END_RE.test(l.text)) ?? rest[rest.length - 1];
+    footer = {
+      from: Math.round(page.lines[startIdx].baseline - NOS_LAYOUT.footerAbove),
+      to: Math.round(last.baseline + NOS_LAYOUT.footerBelow),
+    };
+  }
+  if (seatLines.length === 0 && !footer) return null;
+  return { roomLine: page.lines.findIndex((l) => ROOM_RE.test(l.text)), seatLines, footer };
+}
+
+/**
+ * Parse a whole NOS ticket PDF (any number of pages, any number of seats per page).
+ * Throws if it holds no tickets.
+ */
 export async function parseNosPdf(pdfjs: Pdfjs, data: Uint8Array, sourceId: string): Promise<ParsedPdf> {
   const textPages = await extractTextPages(pdfjs, data);
-  const pages = textPages
-    .map((p, i) => parseTextPage(p, i, sourceId))
-    .filter((p): p is ParsedPage => p !== null);
-  if (pages.length === 0) throw new TicketParseError("Não foram encontrados bilhetes NOS neste PDF");
-  return {
-    sourceId,
-    pages,
-    screening: pages[0].screening,
-    tickets: pages.flatMap((p) => p.tickets),
+  const scans = textPages.map(scanPage);
+
+  // End time is printed in the footer, usually on the last page only.
+  let endTime: string | null = null;
+  for (const p of textPages) {
+    const l = p.lines.find((x) => END_RE.test(x.text));
+    if (l) endTime = l.text.match(END_RE)![1].padStart(5, "0");
+  }
+
+  const pages: ParsedPage[] = [];
+  let screening: ScreeningInfo | null = null;
+  // Type line + its band, carried to later seats that do not repeat it.
+  let lastType: { ticketType: string | null; priceCents: number | null; band: TicketBand | null } | null = null;
+
+  textPages.forEach((page, pageIndex) => {
+    const scan = scans[pageIndex];
+    if (!scan) return;
+    const { lines } = page;
+    let pageScreening: ScreeningInfo | null = null;
+    if (scan.roomLine >= 0) {
+      pageScreening = { ...parseScreening(lines, scan.roomLine), endTime };
+      screening ??= pageScreening;
+    }
+    if (scan.seatLines.length === 0) return;
+    if (!screening) throw new TicketParseError("Linha da sala/hora/data não encontrada");
+
+    const tickets: Ticket[] = [];
+    scan.seatLines.forEach((l, i) => {
+      const [, row, seat] = l.text.match(SEAT_RE)!;
+      const seatTop = cutTop(l);
+      const prevBaseline = i > 0 ? scan.seatLines[i - 1].baseline : scan.roomLine >= 0 ? lines[scan.roomLine].baseline : -1;
+
+      // This seat's own "type  price" line, if NOS printed one right above it.
+      const typeLine = lines.filter((x) => x.baseline > prevBaseline && x.baseline < l.baseline && PRICE_RE.test(x.text)).pop();
+      if (typeLine) {
+        const m = typeLine.text.match(PRICE_RE)!;
+        lastType = {
+          ticketType: typeLine.text.replace(PRICE_RE, "").trim() || null,
+          priceCents: Number(m[1]) * 100 + Number(m[2]),
+          band: { page: pageIndex, from: cutTop(typeLine), to: seatTop },
+        };
+      }
+      // The UUID is printed under this seat's barcode, before the next seat block.
+      const nextBaseline = scan.seatLines[i + 1]?.baseline ?? Infinity;
+      const uuidLine = lines.find((u) => u.baseline > l.baseline && u.baseline < nextBaseline && UUID_RE.test(u.text));
+      const type = lastType as typeof lastType;
+      tickets.push({
+        uuid: uuidLine ? uuidLine.text.match(UUID_RE)![0].toLowerCase() : null,
+        row,
+        seat: Number(seat),
+        ticketType: type?.ticketType ?? null,
+        priceCents: type?.priceCents ?? null,
+        page: pageIndex,
+        top: seatTop,
+        bands: [
+          ...(type?.band ? [type.band] : []),
+          { page: pageIndex, from: seatTop, to: seatTop + NOS_LAYOUT.seatBlockHeight },
+        ],
+        sourceId,
+      });
+    });
+    pages.push({ page: pageIndex, screening: pageScreening, tickets });
+  });
+
+  if (pages.length === 0 || !screening) throw new TicketParseError("Não foram encontrados bilhetes NOS neste PDF");
+
+  // Header: the nearest header page at or before the seat; footer: the nearest footer page at
+  // or after it (a multi-page PDF built from several purchases has one of each per purchase).
+  // The header ends where the page's first type line (or first seat) starts.
+  const headerOf = (pi: number): TicketBand | null => {
+    for (let i = pi; i >= 0; i--) {
+      const s = scans[i];
+      const first = s?.seatLines[0];
+      if (!s || s.roomLine < 0 || !first) continue;
+      const lines = textPages[i].lines;
+      const room = lines[s.roomLine].baseline;
+      const t = lines.filter((x) => x.baseline > room && x.baseline < first.baseline && PRICE_RE.test(x.text)).pop();
+      return { page: i, from: 0, to: cutTop(t ?? first) };
+    }
+    return null;
   };
+  const footerOf = (pi: number): TicketBand | null => {
+    for (let i = pi; i < scans.length; i++) {
+      const f = scans[i]?.footer;
+      if (f) return { page: i, ...f };
+    }
+    return null;
+  };
+  const tickets = pages.flatMap((p) => p.tickets);
+  for (const t of tickets) {
+    const h = headerOf(t.page);
+    const f = footerOf(t.page);
+    t.bands = [...(h ? [h] : []), ...t.bands, ...(f ? [f] : [])];
+  }
+
+  return { sourceId, pages, screening, tickets };
 }
