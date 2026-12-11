@@ -3,6 +3,8 @@ import { getMessages } from "@/i18n/server";
 import { fmt } from "@/i18n/messages";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import Link from "next/link";
+import { CreateGroupForm, ReviewEmail } from "../admin/admin-forms";
 import { AddEmail, AddSimple, PasswordForm } from "./profile-forms";
 
 export default async function ProfilePage() {
@@ -26,14 +28,15 @@ export default async function ProfilePage() {
 
   const supabase = await createClient();
   const id = user.profile.id;
-  const [emails, phones, nicknames] = await Promise.all([
-    supabase.from("profile_emails").select("id, email, verified").eq("profile_id", id).order("created_at"),
+  const [emails, phones, nicknames, groups] = await Promise.all([
+    supabase.from("profile_emails").select("id, email, verified, pending, adder:profiles!profile_emails_added_by_fkey(first_name, last_name)").eq("profile_id", id).order("created_at"),
     supabase.from("profile_phones").select("id, phone").eq("profile_id", id).order("created_at"),
     supabase
       .from("profile_nicknames")
       .select("id, nickname, group:groups(name)")
       .eq("profile_id", id)
       .order("created_at"),
+    supabase.from("group_members").select("role, group:groups(id, name)").eq("profile_id", id),
   ]);
 
   return (
@@ -51,10 +54,28 @@ export default async function ProfilePage() {
         <p className="text-lg">{user.profile.firstName} {user.profile.lastName}</p>
       </Section>
 
+      {(emails.data ?? []).some((e) => e.pending) && (
+        <Section title={m.profile.pendingTitle}>
+          <ul className="space-y-2">
+            {(emails.data ?? []).filter((e) => e.pending).map((e) => (
+              <li key={e.id} className="space-y-2 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:bg-amber-950">
+                <p>
+                  {fmt(m.profile.pendingText, {
+                    name: e.adder ? `${e.adder.first_name} ${e.adder.last_name}` : "?",
+                    email: e.email,
+                  })}
+                </p>
+                <ReviewEmail emailId={e.id} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
       <Section title={m.profile.emails} help={m.profile.emailsHelp}>
         <List
           empty={m.profile.none}
-          items={(emails.data ?? []).map((e) => ({
+          items={(emails.data ?? []).filter((e) => !e.pending).map((e) => ({
             key: e.id,
             label: e.email,
             note: e.verified ? m.profile.verified : m.profile.notVerified,
@@ -82,6 +103,16 @@ export default async function ProfilePage() {
 
       <p className="text-xs text-muted">{m.profile.removalSoon}</p>
 
+      <Section title={m.profile.groups} help={m.profile.groupsHelp}>
+        <List
+          empty={m.profile.none}
+          items={(groups.data ?? []).flatMap((g) =>
+            g.group ? [{ key: g.group.id, label: g.group.name, href: g.role === "admin" ? `/admin/groups/${g.group.id}` : undefined, note: g.role === "admin" ? m.profile.adminBadge : undefined }] : [],
+          )}
+        />
+        <CreateGroupForm />
+      </Section>
+
       <Section title={m.profile.password} help={fmt(m.profile.passwordHelp, { email: user.email ?? "" })}>
         <PasswordForm />
       </Section>
@@ -99,13 +130,17 @@ function Section({ title, help, children }: { title: string; help?: string; chil
   );
 }
 
-function List({ items, empty }: { items: { key: string; label: string; note?: string }[]; empty: string }) {
+function List({ items, empty }: { items: { key: string; label: string; note?: string; href?: string }[]; empty: string }) {
   if (!items.length) return <p className="text-sm text-muted italic">{empty}</p>;
   return (
     <ul className="divide-y divide-border rounded-md border border-border">
       {items.map((i) => (
         <li key={i.key} className="flex items-center justify-between gap-3 px-3 py-2">
-          <span className="break-all">{i.label}</span>
+          {i.href ? (
+            <Link href={i.href} className="break-all hover:underline">{i.label}</Link>
+          ) : (
+            <span className="break-all">{i.label}</span>
+          )}
           {i.note && <span className="shrink-0 text-xs text-muted">{i.note}</span>}
         </li>
       ))}

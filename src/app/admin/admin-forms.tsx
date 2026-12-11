@@ -1,0 +1,499 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { Feedback, cls } from "@/components/ui";
+import { useI18n } from "@/i18n/client";
+import { fmt, type Messages } from "@/i18n/messages";
+import { type ParsedPeople, type PersonRow, parsePeopleCsv } from "@/lib/people-csv";
+import {
+  type AdminError,
+  type AdminResult,
+  type GroupSettings,
+  type ImportResult,
+  addToGroup,
+  createGroup,
+  importPeople,
+  renamePerson,
+  reviewEmail,
+  setMemberRole,
+  updateGroup,
+} from "./actions";
+
+function errorText(error: AdminError, m: Messages): string {
+  switch (error) {
+    case "forbidden": return m.admin.errorForbidden;
+    case "taken": return m.admin.errorTaken;
+    case "lastAdmin": return m.admin.lastAdmin;
+    case "rateLimit": return m.admin.errorRateLimit;
+    case "invalid": return m.admin.errorInvalid;
+    default: return m.admin.errorGeneric;
+  }
+}
+
+/** Run a server action in a transition and keep its error/success message. */
+function useAction() {
+  const { m } = useI18n();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const run = (fn: () => Promise<AdminResult>, onOk?: () => void, okText = "") =>
+    start(async () => {
+      const r = await fn();
+      setError(r.ok ? "" : errorText(r.error, m));
+      setSuccess(r.ok ? okText : "");
+      if (r.ok) onOk?.();
+    });
+  return { m, pending, error, success, run, setError };
+}
+
+const splitList = (s: string) => s.split(/[,;|]/).map((x) => x.trim()).filter(Boolean);
+
+// Generic pieces ----------------------------------------------------------------
+
+/** One text field + button; `action` is usually a bound server action. */
+export function InlineAdd({
+  action,
+  placeholder,
+  type = "text",
+  note,
+}: {
+  action: (value: string) => Promise<AdminResult>;
+  placeholder: string;
+  type?: "text" | "email" | "tel";
+  note?: string;
+}) {
+  const { m, pending, error, run } = useAction();
+  const [value, setValue] = useState("");
+  return (
+    <form
+      className="space-y-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => action(value), () => setValue(""));
+      }}
+    >
+      <div className="flex gap-2">
+        <input
+          className={cls.input}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          type={type}
+          required
+        />
+        <button className={cls.button} disabled={pending || !value.trim()}>{m.profile.add}</button>
+      </div>
+      {note && <p className="text-xs text-muted">{note}</p>}
+      <Feedback error={error} />
+    </form>
+  );
+}
+
+/** A small remove (✕) button with an optional confirmation. */
+export function RemoveButton({
+  action,
+  confirmText,
+  label,
+}: {
+  action: () => Promise<AdminResult>;
+  confirmText?: string;
+  label?: string;
+}) {
+  const { m, pending, error, run } = useAction();
+  return (
+    <span className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        className={cls.danger}
+        disabled={pending}
+        aria-label={label ?? m.admin.remove}
+        title={label ?? m.admin.remove}
+        onClick={() => {
+          if (confirmText && !window.confirm(confirmText)) return;
+          run(action);
+        }}
+      >
+        {label ?? "✕"}
+      </button>
+      {error && <span role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</span>}
+    </span>
+  );
+}
+
+/** Approve / reject buttons for a pending email. */
+export function ReviewEmail({ emailId }: { emailId: string }) {
+  const { m, pending, error, run } = useAction();
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <button type="button" className={cls.button} disabled={pending} onClick={() => run(() => reviewEmail(emailId, true))}>
+        {m.admin.approve}
+      </button>
+      <button type="button" className={cls.danger} disabled={pending} onClick={() => run(() => reviewEmail(emailId, false))}>
+        {m.admin.reject}
+      </button>
+      {error && <span role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</span>}
+    </span>
+  );
+}
+
+// Groups ------------------------------------------------------------------------
+
+export function CreateGroupForm() {
+  const { m, pending, error, run } = useAction();
+  const [name, setName] = useState("");
+  return (
+    <form
+      className="space-y-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => createGroup(name));
+      }}
+    >
+      <div className="flex gap-2">
+        <input
+          className={cls.input}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={m.admin.groupName}
+          aria-label={m.admin.groupName}
+          required
+        />
+        <button className={cls.button} disabled={pending || !name.trim()}>{m.admin.create}</button>
+      </div>
+      <Feedback error={error} />
+    </form>
+  );
+}
+
+export function GroupSettingsForm({ groupId, initial }: { groupId: string; initial: GroupSettings }) {
+  const { m, pending, error, success, run } = useAction();
+  const [s, setS] = useState(initial);
+  const set = <K extends keyof GroupSettings>(k: K, v: GroupSettings[K]) => setS((p) => ({ ...p, [k]: v }));
+
+  const perm = (k: "session_creation" | "ticket_adding" | "free_seat_joining", label: string) => (
+    <label className={cls.label}>
+      <span>{label}</span>
+      <select className={cls.input} value={s[k]} onChange={(e) => set(k, e.target.value as GroupSettings[typeof k])}>
+        <option value="nobody">{m.admin.permNobody}</option>
+        <option value="admins">{m.admin.permAdmins}</option>
+        <option value="members">{m.admin.permMembers}</option>
+      </select>
+    </label>
+  );
+
+  return (
+    <form
+      className={`${cls.card} space-y-3`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => updateGroup(groupId, s), undefined, m.admin.saved);
+      }}
+    >
+      <label className={cls.label}>
+        <span>{m.admin.groupName}</span>
+        <input className={cls.input} value={s.name} onChange={(e) => set("name", e.target.value)} required />
+      </label>
+      {perm("session_creation", m.admin.sessionCreation)}
+      {perm("ticket_adding", m.admin.ticketAdding)}
+      <details className="space-y-3">
+        <summary className="cursor-pointer text-sm font-medium">{m.admin.advanced}</summary>
+        <div className="mt-3 space-y-3">
+          {perm("free_seat_joining", m.admin.freeSeatJoining)}
+          <label className={cls.label}>
+            <span>{m.admin.swapPolicy}</span>
+            <select
+              className={cls.input}
+              value={s.swap_policy}
+              onChange={(e) => set("swap_policy", e.target.value as GroupSettings["swap_policy"])}
+            >
+              <option value="both_or_admin">{m.admin.swapBothOrAdmin}</option>
+              <option value="both">{m.admin.swapBoth}</option>
+              <option value="admin">{m.admin.swapAdmin}</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={s.contacts_visible_to_members}
+              onChange={(e) => set("contacts_visible_to_members", e.target.checked)}
+            />
+            {m.admin.contactsVisible}
+          </label>
+        </div>
+      </details>
+      <div className="flex items-center gap-3">
+        <button className={cls.button} disabled={pending}>{m.admin.save}</button>
+        <Feedback error={error} success={success} />
+      </div>
+    </form>
+  );
+}
+
+export function RoleSelect({ groupId, profileId, role }: { groupId: string; profileId: string; role: "admin" | "member" }) {
+  const { m, pending, error, run } = useAction();
+  return (
+    <span className="inline-flex items-center gap-1">
+      <select
+        className="rounded-md border border-border bg-background px-2 py-1 text-sm"
+        value={role}
+        disabled={pending}
+        aria-label={m.admin.role}
+        onChange={(e) => run(() => setMemberRole(groupId, profileId, e.target.value as "admin" | "member"))}
+      >
+        <option value="member">{m.admin.roleMember}</option>
+        <option value="admin">{m.admin.roleAdmin}</option>
+      </select>
+      {error && <span role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</span>}
+    </span>
+  );
+}
+
+// People ------------------------------------------------------------------------
+
+function ImportSummary({ results }: { results: ImportResult[] }) {
+  const { m } = useI18n();
+  const count = (s: ImportResult["status"]) => results.filter((r) => r.status === s).length;
+  return (
+    <p className="text-sm text-green-700 dark:text-green-400">
+      {fmt(m.admin.importDone, { created: count("created"), existing: count("existing"), errors: count("error") })}
+    </p>
+  );
+}
+
+/** Add one person (to a group, or to no group for site admins). */
+export function AddPersonForm({ groupId }: { groupId: string | null }) {
+  const { m } = useI18n();
+  const [pending, start] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ first: "", last: "", emails: "", phones: "", nicknames: "" });
+  const [error, setError] = useState("");
+  const [results, setResults] = useState<ImportResult[] | null>(null);
+
+  if (!open) {
+    return (
+      <div className="space-y-1">
+        <button className={cls.ghost} onClick={() => { setOpen(true); setResults(null); }}>+ {m.admin.addPerson}</button>
+        {results && <ImportSummary results={results} />}
+      </div>
+    );
+  }
+
+  const field = (k: keyof typeof f, label: string, type = "text", required = false) => (
+    <label className={cls.label}>
+      <span>{label}</span>
+      <input
+        className={cls.input}
+        type={type}
+        value={f[k]}
+        required={required}
+        onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))}
+      />
+    </label>
+  );
+
+  return (
+    <form
+      className={`${cls.card} space-y-3`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const row: PersonRow = {
+          first_name: f.first,
+          last_name: f.last,
+          emails: splitList(f.emails),
+          phones: splitList(f.phones),
+          nicknames: splitList(f.nicknames),
+        };
+        start(async () => {
+          const r = await importPeople(groupId, [row]);
+          if (!r.ok) return setError(errorText(r.error, m));
+          const res = r.results[0];
+          if (res?.status === "error") return setError(m.admin.errorGeneric + (res.error ? ` (${res.error})` : ""));
+          setError("");
+          setResults(r.results);
+          setF({ first: "", last: "", emails: "", phones: "", nicknames: "" });
+          setOpen(false);
+        });
+      }}
+    >
+      <p className={cls.muted}>{m.admin.addPersonHelp}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {field("first", m.admin.firstName, "text", true)}
+        {field("last", m.admin.lastName, "text", true)}
+      </div>
+      {field("emails", m.admin.emails)}
+      {field("phones", m.admin.phones)}
+      {field("nicknames", m.admin.nicknames)}
+      <p className="text-xs text-muted">{m.admin.multiHelp}</p>
+      <div className="flex items-center gap-2">
+        <button className={cls.button} disabled={pending}>{m.profile.add}</button>
+        <button type="button" className={cls.ghost} onClick={() => setOpen(false)}>{m.admin.cancel}</button>
+      </div>
+      <Feedback error={error} />
+    </form>
+  );
+}
+
+/** Pick a CSV, preview what was understood, then import it. */
+export function CsvImport({ groupId }: { groupId: string | null }) {
+  const { m } = useI18n();
+  const [pending, start] = useTransition();
+  const [parsed, setParsed] = useState<ParsedPeople | null>(null);
+  const [error, setError] = useState("");
+  const [results, setResults] = useState<ImportResult[] | null>(null);
+
+  return (
+    <div className="space-y-3">
+      <p className={cls.muted}>{m.admin.importHelp}</p>
+      <label className={`${cls.ghost} border border-border`}>
+        {m.admin.chooseFile}
+        <input
+          type="file"
+          accept=".csv,text/csv,text/plain"
+          className="sr-only"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            setResults(null);
+            setError("");
+            setParsed(parsePeopleCsv(await file.text()));
+          }}
+        />
+      </label>
+
+      {parsed && (
+        <div className={`${cls.card} space-y-2`}>
+          <p className="text-sm font-medium">{fmt(m.admin.preview, { n: parsed.rows.length })}</p>
+          {parsed.unknownColumns.length > 0 && (
+            <p className="text-xs text-muted">{fmt(m.admin.unknownColumns, { cols: parsed.unknownColumns.join(", ") })}</p>
+          )}
+          {parsed.problems.length > 0 && (
+            <ul className="text-xs text-red-600 dark:text-red-400">
+              {parsed.problems.map((p, i) => (
+                <li key={i}>
+                  {fmt(p.problem === "name" ? m.admin.problemName : m.admin.problemEmail, {
+                    line: p.line,
+                    value: p.value ?? "",
+                  })}
+                </li>
+              ))}
+            </ul>
+          )}
+          {parsed.rows.length > 0 && (
+            <div className="max-h-64 overflow-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="text-xs text-muted">
+                  <tr>
+                    <th className="py-1 pr-2">{m.admin.firstName}</th>
+                    <th className="py-1 pr-2">{m.admin.lastName}</th>
+                    <th className="py-1 pr-2">{m.admin.emails}</th>
+                    <th className="py-1 pr-2">{m.admin.phones}</th>
+                    <th className="py-1">{m.admin.nicknames}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parsed.rows.map((r, i) => {
+                    const res = results?.[i];
+                    return (
+                      <tr key={i} className="border-t border-border align-top">
+                        <td className="py-1 pr-2">{r.first_name}</td>
+                        <td className="py-1 pr-2">{r.last_name}</td>
+                        <td className="py-1 pr-2 break-all">{r.emails.join(", ")}</td>
+                        <td className="py-1 pr-2">{r.phones.join(", ")}</td>
+                        <td className="py-1">
+                          {r.nicknames.join(", ")}
+                          {res && (
+                            <span className={`ml-2 ${res.status === "error" ? "text-red-600 dark:text-red-400" : "text-muted"}`} title={res.error}>
+                              ({res.status === "created" ? m.admin.resultCreated : res.status === "existing" ? m.admin.resultExisting : m.admin.resultError})
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {results ? (
+            <ImportSummary results={results} />
+          ) : (
+            parsed.rows.length > 0 && (
+              <button
+                className={cls.button}
+                disabled={pending}
+                onClick={() =>
+                  start(async () => {
+                    const r = await importPeople(groupId, parsed.rows);
+                    if (!r.ok) return setError(errorText(r.error, m));
+                    setError("");
+                    setResults(r.results);
+                  })
+                }
+              >
+                {fmt(m.admin.import, { n: parsed.rows.length })}
+              </button>
+            )
+          )}
+          <Feedback error={error} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function RenameForm({ profileId, firstName, lastName }: { profileId: string; firstName: string; lastName: string }) {
+  const { m, pending, error, success, run } = useAction();
+  const [first, setFirst] = useState(firstName);
+  const [last, setLast] = useState(lastName);
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => renamePerson(profileId, first, last), undefined, m.admin.saved);
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className={cls.label}>
+          <span>{m.admin.firstName}</span>
+          <input className={cls.input} value={first} onChange={(e) => setFirst(e.target.value)} required />
+        </label>
+        <label className={cls.label}>
+          <span>{m.admin.lastName}</span>
+          <input className={cls.input} value={last} onChange={(e) => setLast(e.target.value)} required />
+        </label>
+      </div>
+      <div className="flex items-center gap-3">
+        <button className={cls.button} disabled={pending}>{m.admin.save}</button>
+        <Feedback error={error} success={success} />
+      </div>
+    </form>
+  );
+}
+
+export function AddToGroupForm({ profileId, groups }: { profileId: string; groups: { id: string; name: string }[] }) {
+  const { m, pending, error, run } = useAction();
+  const [groupId, setGroupId] = useState(groups[0]?.id ?? "");
+  if (groups.length === 0) return null;
+  return (
+    <form
+      className="space-y-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => addToGroup(groupId, profileId));
+      }}
+    >
+      <div className="flex gap-2">
+        <select className={cls.input} value={groupId} onChange={(e) => setGroupId(e.target.value)} aria-label={m.admin.addToGroup}>
+          {groups.map((g) => (
+            <option key={g.id} value={g.id}>{g.name}</option>
+          ))}
+        </select>
+        <button className={cls.button} disabled={pending || !groupId}>{m.admin.addToGroup}</button>
+      </div>
+      <Feedback error={error} />
+    </form>
+  );
+}

@@ -274,3 +274,93 @@ describe("hosts and private data", () => {
     expect(data ?? []).toHaveLength(0);
   });
 });
+
+describe("admin functions (people and groups)", () => {
+  type ImportResult = { status: string; profile_id?: string; error?: string };
+
+  it("only group admins can import people into their group", async () => {
+    const { error } = await as.carl.rpc("import_people", { p_group_id: groupId, p_rows: [] });
+    expect(error?.code).toBe("42501");
+    const { error: noGroup } = await as.admin.rpc("import_people", { p_group_id: null as unknown as string, p_rows: [] });
+    expect(noGroup?.code).toBe("42501"); // without a group: site admins only
+  });
+
+  it("creates new people and reuses existing ones by email", async () => {
+    const rows = [
+      { first_name: "Nuno", last_name: `Test ${run}`, emails: [mail("nuno")], phones: ["+351 911 111 111"], nicknames: ["Nunão"] },
+      { first_name: "Whoever", last_name: "Else", emails: [mail("bea").toUpperCase()] },
+      { first_name: "", last_name: "" },
+    ];
+    const results = ok(await as.admin.rpc("import_people", { p_group_id: groupId, p_rows: rows })) as ImportResult[];
+    expect(results.map((r) => r.status)).toEqual(["created", "existing", "error"]);
+    expect(results[1].profile_id).toBe(profileOf.bea);
+    profileOf.nuno = results[0].profile_id!;
+    const member = ok(await service.from("group_members").select("role").eq("group_id", groupId).eq("profile_id", profileOf.nuno));
+    expect(member).toEqual([{ role: "member" }]);
+    const nick = ok(await service.from("profile_nicknames").select("nickname").eq("profile_id", profileOf.nuno));
+    expect(nick).toEqual([{ nickname: "Nunão" }]);
+  });
+
+  it("group admins add phones; emails work at once only for people they fully manage", async () => {
+    const addEmail = (pid: string, name: string, who: Db = as.admin) =>
+      who.rpc("admin_add_contact", { p_profile_id: pid, p_kind: "email", p_value: mail(name) });
+    const pending = async (name: string) =>
+      ok(await service.from("profile_emails").select("pending").eq("email", mail(name)).single()).pending;
+
+    // nuno: never logged in, only in a group the admin runs -> works straight away.
+    expect((await addEmail(profileOf.nuno, "nuno2")).error).toBeNull();
+    expect(await pending("nuno2")).toBe(false);
+    // bea has logged in -> pending; members can't add emails at all.
+    expect((await addEmail(profileOf.bea, "hijack")).error).toBeNull();
+    expect(await pending("hijack")).toBe(true);
+    expect((await addEmail(profileOf.nuno, "carl-adds", as.carl)).error?.code).toBe("42501");
+    const phone = await as.admin.rpc("admin_add_contact", { p_profile_id: profileOf.bea, p_kind: "phone", p_value: "+351 922 222 222" });
+    expect(phone.error).toBeNull();
+  });
+
+  it("a pending email does not log anyone in until the person approves it", async () => {
+    const hijacker = await login("hijack");
+    const { data: me } = await hijacker.rpc("my_admin_groups"); // any call; check the link instead
+    expect(me).toEqual([]);
+    const linkedBefore = ok(await service.from("profile_logins").select("profile_id").eq("user_id", userIds.at(-1)!));
+    expect(linkedBefore).toHaveLength(0);
+
+    const row = ok(await service.from("profile_emails").select("id").eq("email", mail("hijack")).single());
+    // Only the person (or a site admin) reviews it — not the group admin who added it.
+    expect((await as.admin.rpc("review_email", { p_email_id: row.id, p_approve: true })).error?.code).toBe("42501");
+    expect((await as.bea.rpc("review_email", { p_email_id: row.id, p_approve: true })).error).toBeNull();
+    const linkedAfter = ok(await service.from("profile_logins").select("profile_id").eq("user_id", userIds.at(-1)!));
+    expect(linkedAfter).toEqual([{ profile_id: profileOf.bea }]);
+  });
+
+  it("the person can reject a pending email", async () => {
+    ok(await as.admin.rpc("admin_add_contact", { p_profile_id: profileOf.bea, p_kind: "email", p_value: mail("nope") }));
+    const row = ok(await service.from("profile_emails").select("id").eq("email", mail("nope")).single());
+    expect((await as.bea.rpc("review_email", { p_email_id: row.id, p_approve: false })).error).toBeNull();
+    expect(ok(await service.from("profile_emails").select("id").eq("id", row.id))).toHaveLength(0);
+  });
+
+  it("lists the groups someone administers and whether people have logged in", async () => {
+    const mine = ok(await as.admin.rpc("my_admin_groups"));
+    expect(mine.map((g) => g.id)).toContain(groupId);
+    expect(ok(await as.carl.rpc("my_admin_groups"))).toHaveLength(0);
+    expect(ok(await as.admin.rpc("profile_has_login", { p_profile_id: profileOf.bea }))).toBe(true);
+    expect(ok(await as.admin.rpc("profile_has_login", { p_profile_id: profileOf.nuno }))).toBe(false);
+  });
+
+  it("anyone with a profile creates groups (becoming admin), a few per hour", async () => {
+    const created: string[] = [];
+    try {
+      for (let i = 1; i <= 3; i++) {
+        created.push(ok(await as.dora.rpc("create_group", { p_name: `Dora ${i}` })));
+      }
+      expect(ok(await as.dora.rpc("my_admin_groups")).map((g) => g.id).sort()).toEqual([...created].sort());
+      const fourth = await as.dora.rpc("create_group", { p_name: "Dora 4" });
+      expect(fourth.error?.code).toBe("P0429");
+      expect((await anon.rpc("create_group", { p_name: "Anon" })).error).not.toBeNull();
+    } finally {
+      if (created.length) await service.from("groups").delete().in("id", created);
+    }
+  });
+});
+

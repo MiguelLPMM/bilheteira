@@ -232,28 +232,41 @@ export type Database = {
       }
       profile_emails: {
         Row: {
+          added_by: string | null
           created_at: string
           email: string
           id: string
+          pending: boolean
           profile_id: string
           verified: boolean
         }
         ComputedFields: never
         Insert: {
+          added_by?: string | null
           created_at?: string
           email: string
           id?: string
+          pending?: boolean
           profile_id: string
           verified?: boolean
         }
         Update: {
+          added_by?: string | null
           created_at?: string
           email?: string
           id?: string
+          pending?: boolean
           profile_id?: string
           verified?: boolean
         }
         Relationships: [
+          {
+            foreignKeyName: "profile_emails_added_by_fkey"
+            columns: ["added_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "profile_emails_profile_id_fkey"
             columns: ["profile_id"]
@@ -793,7 +806,40 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      admin_add_contact: {
+        Args: { p_kind: string; p_profile_id: string; p_value: string }
+        Returns: undefined
+      }
+      create_group: { Args: { p_name: string }; Returns: string }
+      import_people: {
+        Args: { p_group_id: string; p_rows: Json }
+        Returns: Json
+      }
+      my_admin_groups: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          contacts_visible_to_members: boolean
+          created_at: string
+          created_by: string | null
+          free_seat_joining: Database["public"]["Enums"]["group_permission"]
+          id: string
+          name: string
+          session_creation: Database["public"]["Enums"]["group_permission"]
+          swap_policy: Database["public"]["Enums"]["swap_policy"]
+          ticket_adding: Database["public"]["Enums"]["group_permission"]
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "groups"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      profile_has_login: { Args: { p_profile_id: string }; Returns: boolean }
+      review_email: {
+        Args: { p_approve: boolean; p_email_id: string }
+        Returns: undefined
+      }
     }
     Enums: {
       access_action: "view" | "download_png" | "download_pdf" | "copy" | "share"

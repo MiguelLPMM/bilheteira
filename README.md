@@ -16,7 +16,7 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 1     | Ticket engine (parse, sort, cut, merge, PNG)      | done        |
 | 2     | Database schema, permissions, storage             | done        |
 | 3     | Login, profile, language and theme                | done        |
-| 4     | Admin: people, groups, upload, list, assignments  | next        |
+| 4     | Admin: people, groups, upload, list, assignments  | in progress (people & groups done) |
 | 5     | User: sessions, countdown, tickets                |             |
 | 6+    | Timeline, PWA, push, calendar, posters, Gmail import |          |
 
@@ -35,7 +35,7 @@ npm run dev                  # http://localhost:3000
 |---------------------|----------------------------------------------|
 | `npm run dev`       | Development server                           |
 | `npm run build`     | Production build                             |
-| `npm test`          | Engine tests (Vitest)                        |
+| `npm test`          | Unit tests: ticket engine, CSV reader (Vitest) |
 | `npm run typecheck` | TypeScript check                             |
 | `npm run lint`      | ESLint                                       |
 | `npm run test:db`   | Permission tests against the Supabase project in `.env.local` (creates and deletes temporary users and data) |
@@ -57,6 +57,10 @@ for a custom selection, copy to clipboard and share. It returns 404 in productio
 | `src/app/login/`          | Login: Google, 6-digit email code, or password |
 | `src/app/auth/`           | Google sign-in callback, logout |
 | `src/app/profile/`        | Own profile: see data, add emails (verified with a code), phones, nicknames, set a password |
+| `src/app/admin/`          | Admin: groups (settings, members, roles, contacts, group nicknames, add person, CSV import) and, for site admins, all people |
+| `src/lib/admin.ts`        | `getAdminContext()` / `requireAdmin()`: which groups the user administers |
+| `src/lib/people-csv.ts`   | Reads a people list exported from Excel/Sheets as CSV (PT or EN headers, `;` or `,`) |
+| `src/components/ui.tsx`   | Shared styles and small layout pieces |
 | `src/proxy.ts`            | Refreshes the Supabase login cookie on every request (no permission checks here) |
 | `src/lib/auth.ts`         | `getCurrentUser()`: login, linked person (or none), site admin flag |
 | `src/lib/supabase/`       | Clients: `server.ts` (as the user), `client.ts` (browser), `admin.ts` (secret key, server only), generated `database.types.ts` |
@@ -135,6 +139,13 @@ migration that has already been applied; add a new one.
 - Logging in with an email that belongs to a profile links the login to it automatically
   (also when the email is added to the profile later). Every listed email is trusted: admins
   add them, or the person confirms them with a code.
+
+**Admin functions** (RPCs that check permissions themselves): `create_group` (anyone with a
+profile; becomes its admin; 3 per hour, 10 per day), `import_people` (add people to a
+group; an email that already exists reuses that person), `admin_add_contact` (group admins add
+phones; an email they add stays *pending* — unusable for login — until the person or a site
+admin approves it with `review_email`, unless the person never logged in and is only in groups
+that admin runs), `my_admin_groups`, `profile_has_login`.
 
 **Storage** (private buckets): `originals/<session_id>/<file_id>.pdf` and
 `tickets/<session_id>/<ticket_id>.pdf|png`, read through short-lived signed URLs.
