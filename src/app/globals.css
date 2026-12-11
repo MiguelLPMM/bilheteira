@@ -43,12 +43,18 @@ body {
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
-/* Tailwind 4 no longer gives buttons a pointer cursor; restore the usual web behaviour. */
+/* Tailwind 4 no longer gives buttons a pointer cursor; restore it for everything clickable. */
 @layer base {
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
-  label:has(input[type="checkbox"]),
-  select {
+  input:is([type="button"], [type="submit"], [type="reset"], [type="file"], [type="checkbox"], [type="radio"]):not(:disabled),
+  input[type="file"]::file-selector-button,
+  label:has(input:is([type="checkbox"], [type="radio"], [type="file"]):not(:disabled)),
+  select:not(:disabled),
+  summary {
     cursor: pointer;
+  }
+  :is(button, select, input):disabled {
+    cursor: not-allowed;
   }
 }
