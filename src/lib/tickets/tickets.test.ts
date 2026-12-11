@@ -17,6 +17,7 @@ import {
   type Pdfjs,
   type Ticket,
   buildTicketsPdf,
+  groupSeats,
   groupTickets,
   mergePdfs,
   parseNosPdf,
@@ -77,6 +78,14 @@ describe("grouping", () => {
     expect(selectionLabel([t("J", 20), t("H", 14), t("H", 15), t("J", 15), t("J", 16)])).toBe(
       "H14-15, J15-16, J20",
     );
+  });
+  it("groups any seats by the presets", () => {
+    const seats = [t("J", 20), t("H", 14), t("H", 15), t("J", 15), t("J", 16)];
+    const labels = (mode: "all" | "row" | "split" | "single") => groupSeats(seats, mode).map((g) => `${g.label}:${g.tickets.length}`);
+    expect(labels("all")).toEqual([":5"]);
+    expect(labels("row")).toEqual(["H:2", "J:3"]);
+    expect(labels("split")).toEqual(["H:2", "J15-16:2", "J20:1"]);
+    expect(labels("single")).toEqual(["H14:1", "H15:1", "J15:1", "J16:1", "J20:1"]);
   });
 });
 

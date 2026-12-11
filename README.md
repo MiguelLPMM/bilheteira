@@ -17,7 +17,7 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 2     | Database schema, permissions, storage             | done        |
 | 3     | Login, profile, language and theme                | done        |
 | 4     | Admin: people, groups, upload, list, assignments, removal requests | done |
-| 5     | User: sessions, countdown, tickets                | in progress (home cards and session page done) |
+| 5     | User: sessions, countdown, tickets                | in progress (home cards, session page, ticket actions done) |
 | 6+    | Timeline, PWA, push, calendar, posters, Gmail import |          |
 
 ## Getting started
@@ -212,6 +212,16 @@ as the session's visibility allows. People are shown by their main nickname, or 
 written in the list (`src/lib/display-names.ts`). `my_seats` / `my_sessions` give your own
 seats even when the session hides the list from attendees. Someone who can't see a session
 gets "Não estás nesta sessão" (logged-out visitors are sent to log in first).
+
+**Ticket actions** (session page, `src/app/sessions/ticket-tools.tsx`): tickets are picked in
+the seat grid. Tapping a seat you can open (`accessible_tickets`, following the list's ticket
+access) selects it — your own seat is selected at first; "Escolher vários" switches to tapping
+several on and off (with Todos / Nenhum). Under the grid: View (full screen on white; several
+stack), PDF (merged when several), PNG(s), Copy (one ticket) and Share (Web Share; if the
+browser blocks it after the download, a second tap shares), plus PDF presets for several (per
+row, per run of seats, per seat). Files are fetched when you
+act: the server action `ticketFiles` signs fresh 5-minute links (storage rules check again)
+and writes the action to `access_log` as you. Merging happens in the browser (pdf-lib).
 
 **Uploading tickets** happens in the browser: the PDFs are read and each seat is cut into its
 own PDF and PNG there, then uploaded with the user's login (storage rules allow hosts only).

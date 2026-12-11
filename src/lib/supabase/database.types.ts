@@ -936,6 +936,19 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accessible_tickets: {
+        Args: { p_session_id: string }
+        Returns: {
+          attendee_id: string
+          mine: boolean
+          pdf_path: string
+          png_path: string
+          seat_number: number
+          seat_row: string
+          ticket_id: string
+          ticket_type: string
+        }[]
+      }
       add_session_tickets: {
         Args: { p_files: Json; p_session_id: string; p_tickets: Json }
         Returns: Json

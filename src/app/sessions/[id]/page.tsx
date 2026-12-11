@@ -10,6 +10,7 @@ import { formatSessionTime } from "@/lib/format";
 import { seatGrid } from "@/lib/seat-grid";
 import { createClient } from "@/lib/supabase/server";
 import { NOS_FILMS_URL } from "../nos-url";
+import { type SeatCell, SeatPicker } from "../ticket-tools";
 
 export default async function SessionPage({ params }: PageProps<"/sessions/[id]">) {
   const { id } = await params;
@@ -31,29 +32,45 @@ export default async function SessionPage({ params }: PageProps<"/sessions/[id]"
     );
   }
 
-  const [host, groupRows, ticketRows, attendeeRows, mine] = await Promise.all([
+  const [host, groupRows, ticketRows, attendeeRows, mine, accessible] = await Promise.all([
     user ? supabase.rpc("is_host", { p_session_id: id }) : { data: false },
     supabase.from("session_groups").select("group_id").eq("session_id", id),
     // Each of these is empty when the session's visibility hides it from me.
-    supabase.from("tickets").select("id, seat_row, seat_number, ticket_type, attendee_id").eq("session_id", id),
+    supabase.from("tickets").select("id, seat_row, seat_number, attendee_id").eq("session_id", id),
     supabase.from("attendees").select("id, raw_name, position, profile_id").eq("session_id", id).order("position"),
     user?.profile ? supabase.rpc("my_seats", { p_session_ids: [id] }) : { data: [] },
+    user?.profile ? supabase.rpc("accessible_tickets", { p_session_id: id }) : { data: [] },
   ]);
   const tickets = ticketRows.data ?? [];
   const attendees = attendeeRows.data ?? [];
   const mySeats = mine.data ?? [];
   const names = await displayNames(supabase, attendees, (groupRows.data ?? []).map((g) => g.group_id));
-  const myTicketIds = new Set(mySeats.map((t) => t.ticket_id));
   const myAttendee = attendees.find((a) => a.profile_id && a.profile_id === user?.profile?.id);
-  const grid = seatGrid(tickets);
   const seatOf = new Map(tickets.flatMap((t) => (t.attendee_id ? [[t.attendee_id, `${t.seat_row}${t.seat_number}`] as const] : [])));
 
-  // My ticket images (signed for a few minutes; storage rules check access again).
-  const images = await Promise.all(
-    mySeats.map(async (t) =>
-      t.png_path ? (await supabase.storage.from("tickets").createSignedUrl(t.png_path, 600)).data?.signedUrl ?? null : null,
-    ),
-  );
+  // One grid: every seat I may see, plus any I may open or sit in (even if seats are hidden).
+  const open = new Map((accessible.data ?? []).map((t) => [t.ticket_id, t]));
+  const myIds = new Set(mySeats.map((t) => t.ticket_id));
+  const cells = new Map<string, SeatCell>();
+  const add = (t: { id: string; seat_row: string; seat_number: number; attendee_id: string | null }) => {
+    if (cells.has(t.id)) return;
+    const o = open.get(t.id);
+    cells.set(t.id, {
+      id: t.id,
+      row: t.seat_row,
+      seat: t.seat_number,
+      name: t.attendee_id ? names.get(t.attendee_id) ?? null : null,
+      taken: !!t.attendee_id,
+      mine: myIds.has(t.id),
+      openable: !!o,
+      hasPng: !!o?.png_path,
+      hasPdf: !!o?.pdf_path,
+    });
+  };
+  tickets.forEach(add);
+  (accessible.data ?? []).forEach((t) => add({ id: t.ticket_id, seat_row: t.seat_row, seat_number: t.seat_number, attendee_id: t.attendee_id }));
+  mySeats.forEach((t) => add({ id: t.ticket_id, seat_row: t.seat_row, seat_number: t.seat_number, attendee_id: myAttendee?.id ?? "me" }));
+  const grid = seatGrid([...cells.values()].map((c) => ({ ...c, seat_row: c.row, seat_number: c.seat })));
 
   return (
     <Page title={s.film_title} back={<Link href="/" className="text-sm text-muted hover:underline">← {m.nav.home}</Link>}>
@@ -72,71 +89,18 @@ export default async function SessionPage({ params }: PageProps<"/sessions/[id]"
         </div>
       </div>
 
-      {user?.profile && (
-        <Section title={mySeats.length > 1 ? m.session.yourSeats : m.session.yourSeat}>
-          {mySeats.length === 0 ? (
-            <p className={cls.muted}>{myAttendee ? m.session.noSeatYet : m.session.notOnList}</p>
-          ) : (
-            <ul className="space-y-2">
-              {mySeats.map((t, i) => (
-                <li key={t.ticket_id} className={`${cls.card} space-y-2`}>
-                  <p>
-                    <span className="text-2xl font-bold">{t.seat_row}{t.seat_number}</span>
-                    {t.ticket_type && <span className="ml-2 text-sm text-muted">{t.ticket_type}</span>}
-                  </p>
-                  {images[i] ? (
-                    <details>
-                      <summary className="cursor-pointer text-sm underline">{m.session.showTicket}</summary>
-                      {/* eslint-disable-next-line @next/next/no-img-element -- signed, short-lived URL */}
-                      <img src={images[i]!} alt={`${m.session.yourTicket} ${t.seat_row}${t.seat_number}`} className="mt-2 w-full max-w-sm rounded border border-border bg-white" />
-                    </details>
-                  ) : (
-                    <p className={cls.muted}>{m.session.ticketNotReady}</p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
+      {cells.size > 0 && (
+        <Section title={`${m.session.seatsTitle} (${cells.size})`}>
+          <SeatPicker
+            sessionId={id}
+            film={s.film_title}
+            columns={grid.columns}
+            rows={grid.rows.map((r) => ({ row: r.row, cells: r.cells.map((c) => (c ? cells.get(c.id)! : null)) }))}
+          />
         </Section>
       )}
-
-      {tickets.length > 0 && (
-        <Section title={`${m.session.seatsTitle} (${tickets.length})`}>
-          <div className="overflow-x-auto pb-1">
-            <div
-              className="inline-grid gap-1"
-              style={{ gridTemplateColumns: ["1.5rem", ...grid.columns.map((c) => (c.kind === "gap" ? "0.75rem" : "5rem"))].join(" ") }}
-            >
-              {grid.rows.map(({ row, cells }) => [
-                <span key={row} className="self-center pr-1 text-right text-xs text-muted">{row}</span>,
-                ...cells.map((t, i) => {
-                  const col = grid.columns[i];
-                  if (!t) {
-                    return col.kind === "gap"
-                      ? <span key={`${row}-g${i}`} className="self-center text-center text-muted" aria-hidden>·</span>
-                      : <span key={`${row}-e${i}`} aria-hidden />;
-                  }
-                  const isMine = myTicketIds.has(t.id);
-                  const name = t.attendee_id ? names.get(t.attendee_id) : null;
-                  return (
-                    <div
-                      key={t.id}
-                      className={`flex min-w-0 flex-col rounded-md border px-1.5 py-1 text-xs ${
-                        isMine ? "border-accent bg-accent text-accent-foreground" : t.attendee_id ? "border-border bg-card" : "border-dashed border-border text-muted"
-                      }`}
-                    >
-                      <span className="font-semibold">{t.seat_row}{t.seat_number}</span>
-                      <span className="truncate" title={name ?? undefined}>
-                        {name ?? (t.attendee_id ? m.session.taken : m.session.free)}
-                        {isMine && name && ` (${m.session.you})`}
-                      </span>
-                    </div>
-                  );
-                }),
-              ])}
-            </div>
-          </div>
-        </Section>
+      {user?.profile && mySeats.length === 0 && (
+        <p className={cls.muted}>{myAttendee ? m.session.noSeatYet : m.session.notOnList}</p>
       )}
 
       {attendees.length > 0 && (

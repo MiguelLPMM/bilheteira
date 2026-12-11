@@ -59,6 +59,19 @@ export function groupTickets(tickets: Ticket[], mode: GroupMode, title: string):
   return out;
 }
 
+/** The same presets for any seats: one group for all (label ""), per row ("H"), per run of
+ *  consecutive seats ("J15-16"; a row with one run is labelled "J"), or per seat ("H14"). */
+export function groupSeats<T extends Pick<Ticket, "row" | "seat">>(tickets: T[], mode: GroupMode): { label: string; tickets: T[] }[] {
+  const sorted = sortTickets(tickets);
+  if (mode === "all") return sorted.length ? [{ label: "", tickets: sorted }] : [];
+  return byRow(sorted).flatMap(([row, seats]) => {
+    if (mode === "row") return [{ label: row, tickets: seats }];
+    if (mode === "single") return seats.map((t) => ({ label: `${row}${t.seat}`, tickets: [t] }));
+    const parts = runs(seats);
+    return parts.length === 1 ? [{ label: row, tickets: seats }] : parts.map((p) => ({ label: runLabel(p), tickets: p }));
+  });
+}
+
 /** Label for an arbitrary selection: "H14-17, J19" — used to name custom merged PDFs. */
 export function selectionLabel(tickets: Pick<Ticket, "row" | "seat">[]): string {
   return runs(sortTickets(tickets)).map(runLabel).join(", ");

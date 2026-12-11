@@ -61,3 +61,18 @@ export async function shareFile(blob: Blob, fileName: string, title?: string): P
     return false; // user cancelled
   }
 }
+
+export type ShareStatus = "shared" | "cancelled" | "unsupported" | "blocked";
+
+/** Share several files at once. "blocked": the browser wants a fresh tap (the files took too
+ *  long to fetch after the first one) — call again from a new click. */
+export async function shareFiles(files: { blob: Blob; name: string }[], title?: string): Promise<ShareStatus> {
+  const list = files.map((f) => new File([f.blob], f.name, { type: f.blob.type }));
+  if (!navigator.canShare?.({ files: list })) return "unsupported";
+  try {
+    await navigator.share({ files: list, title });
+    return "shared";
+  } catch (e) {
+    return e instanceof DOMException && e.name === "NotAllowedError" ? "blocked" : "cancelled";
+  }
+}

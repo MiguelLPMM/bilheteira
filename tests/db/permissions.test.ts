@@ -795,3 +795,30 @@ describe("my seats", () => {
     expect((await anon.rpc("my_seats", { p_session_ids: [sessionId] })).error).not.toBeNull();
   });
 });
+
+describe("ticket files I can open", () => {
+  it("follows the list's ticket access; the access log only takes my own allowed actions", async () => {
+    const seats = async (who: string) =>
+      ok(await as[who].rpc("accessible_tickets", { p_session_id: sessionId })).map((t) => `${t.seat_row}${t.seat_number}${t.mine ? "*" : ""}`);
+    try {
+      ok(await service.from("session_lists").update({ ticket_access: "all" }).eq("id", listId));
+      expect(await seats("bea")).toEqual(["H1*", "H2"]);
+      expect(await seats("admin")).toEqual(["H1", "H2"]);
+      expect(await seats("carl")).toEqual([]);
+      ok(await service.from("session_lists").update({ ticket_access: "own" }).eq("id", listId));
+      expect(await seats("bea")).toEqual(["H1*"]);
+
+      const log = (who: string, ticket: string) =>
+        as[who].from("access_log").insert({ session_id: sessionId, ticket_id: ticket, profile_id: profileOf[who], action: "view" });
+      expect((await log("bea", t1)).error).toBeNull();
+      expect((await log("bea", t2)).error).not.toBeNull();
+      // Not in someone else's name.
+      expect((await as.bea.from("access_log").insert({ session_id: sessionId, ticket_id: t1, profile_id: profileOf.carl, action: "view" })).error).not.toBeNull();
+      // Hosts read the log, others don't.
+      expect(await count(as.admin.from("access_log").select("id").eq("session_id", sessionId))).toBeGreaterThan(0);
+      expect(await count(as.bea.from("access_log").select("id").eq("session_id", sessionId))).toBe(0);
+    } finally {
+      await service.from("session_lists").update({ ticket_access: "all" }).eq("id", listId);
+    }
+  });
+});
