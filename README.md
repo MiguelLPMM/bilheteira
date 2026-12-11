@@ -16,7 +16,7 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 1     | Ticket engine (parse, sort, cut, merge, PNG)      | done        |
 | 2     | Database schema, permissions, storage             | done        |
 | 3     | Login, profile, language and theme                | done        |
-| 4     | Admin: people, groups, upload, list, assignments  | in progress (people, groups, session upload done) |
+| 4     | Admin: people, groups, upload, list, assignments  | in progress (people, groups, session upload, list and seats done) |
 | 5     | User: sessions, countdown, tickets                |             |
 | 6+    | Timeline, PWA, push, calendar, posters, Gmail import |          |
 
@@ -35,7 +35,7 @@ npm run dev                  # http://localhost:3000
 |---------------------|----------------------------------------------|
 | `npm run dev`       | Development server                           |
 | `npm run build`     | Production build                             |
-| `npm test`          | Unit tests: ticket engine, CSV reader, date formats (Vitest) |
+| `npm test`          | Unit tests: ticket engine, CSV reader, date formats, name matching (Vitest) |
 | `npm run typecheck` | TypeScript check                             |
 | `npm run lint`      | ESLint                                       |
 | `npm run test:db`   | Permission tests against the Supabase project in `.env.local` (creates and deletes temporary users and data) |
@@ -61,6 +61,7 @@ for a custom selection, copy to clipboard and share. It returns 404 in productio
 | `src/app/sessions/`       | New session from NOS PDFs (`new/`), session management (`[id]/manage/`): tickets, add PDFs, NOS link, groups, hosts, visibility, delete |
 | `src/lib/format.ts`       | Session date/time (both days written out when it runs past midnight) and prices |
 | `src/lib/admin.ts`        | `getAdminContext()` / `requireAdmin()`: which groups the user administers |
+| `src/lib/match-names.ts`  | Cleans typed names (emojis, numbering) and matches them to profiles (main nickname, full name, other nicknames, first name, surname; case/accent-insensitive; several matches → ask) |
 | `src/lib/people-csv.ts`   | Reads a people list exported from Excel/Sheets as CSV (PT or EN headers, `;` or `,`) |
 | `src/components/ui.tsx`   | Shared styles and small layout pieces |
 | `src/proxy.ts`            | Refreshes the Supabase login cookie on every request (no permission checks here) |
@@ -170,6 +171,23 @@ setting; the creator becomes host and an empty main list is made), `add_session_
 (hosts; a ticket already in the session is reused, one in another session is refused),
 `find_tickets` (is this NOS ticket code already uploaded?), `set_session_group`,
 `my_session_groups`, `is_host`.
+
+**List of people and seats**: the host types the list on the session's manage page; names are
+matched in the browser (`src/lib/match-names.ts`) against members of the session's groups, and
+lines that match several people or nobody must be resolved (a person, or a new guest) before
+saving. A *guest* is a profile too (`profiles.is_guest`): a name and/or nicknames (all
+optional, but at least one), no emails/phones, no login. A new guest from a list is stored as a
+nickname and joins the session's groups, so the name matches next time. Adding people (form or
+CSV) without first and last name also makes guests; their emails/phones are reported as not
+kept. `save_session_list` keeps every seat already given: removed people free theirs,
+newcomers take the first free seats in ticket order (row, then seat), and more people than
+seats is refused. `swap_seats` swaps or moves people by hand. Group admins can turn a guest
+into a real profile (`make_profile_real`) or merge it into an existing one (`merge_profiles`;
+`merge_conflicts` first lists sessions where both are on the list — the guest leaves those).
+
+**Hosts** are the creator and the people added as hosts (plus site admins). A group admin who
+is put on a session's list becomes a host once, if the group's `admins_auto_host` setting is on
+(Advanced, default on); removing them sticks.
 
 **Uploading tickets** happens in the browser: the PDFs are read and each seat is cut into its
 own PDF and PNG there, then uploaded with the user's login (storage rules allow hosts only).

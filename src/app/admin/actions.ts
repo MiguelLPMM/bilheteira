@@ -8,9 +8,15 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
 
-export type AdminError = "forbidden" | "invalid" | "taken" | "lastAdmin" | "lastGroup" | "rateLimit" | "generic";
+export type AdminError = "forbidden" | "invalid" | "taken" | "lastAdmin" | "lastGroup" | "rateLimit" | "tooMany" | "generic";
 export type AdminResult = { ok: true } | { ok: false; error: AdminError };
-export type ImportResult = { status: "created" | "existing" | "error"; profile_id?: string; error?: string };
+export type ImportResult = {
+  status: "created" | "guest" | "existing" | "error";
+  profile_id?: string;
+  error?: string;
+  /** Emails/phones not kept because the person was added as a guest. */
+  skipped?: string[];
+};
 
 type GroupPermission = Database["public"]["Enums"]["group_permission"];
 type SwapPolicy = Database["public"]["Enums"]["swap_policy"];
@@ -65,6 +71,7 @@ export interface GroupSettings {
   free_seat_joining: GroupPermission;
   swap_policy: SwapPolicy;
   contacts_visible_to_members: boolean;
+  admins_auto_host: boolean;
 }
 
 const PERMS: GroupPermission[] = ["nobody", "admins", "members"];
@@ -91,6 +98,7 @@ export async function updateGroup(groupId: string, s: GroupSettings): Promise<Ad
       free_seat_joining: s.free_seat_joining,
       swap_policy: s.swap_policy,
       contacts_visible_to_members: !!s.contacts_visible_to_members,
+      admins_auto_host: !!s.admins_auto_host,
     })
     .eq("id", groupId);
   refresh(groupId);

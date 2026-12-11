@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { Feedback, cls } from "@/components/ui";
 import { useI18n } from "@/i18n/client";
 import { fmt, type Messages } from "@/i18n/messages";
-import { type ParsedPeople, type PersonRow, parsePeopleCsv } from "@/lib/people-csv";
+import { type ParsedPeople, type PersonRow, isGuestRow, parsePeopleCsv } from "@/lib/people-csv";
 import {
   type AdminError,
   type AdminResult,
@@ -20,7 +20,7 @@ import {
   updateGroup,
 } from "./actions";
 
-function errorText(error: AdminError, m: Messages): string {
+export function errorText(error: AdminError, m: Messages): string {
   switch (error) {
     case "forbidden": return m.admin.errorForbidden;
     case "taken": return m.admin.errorTaken;
@@ -28,6 +28,7 @@ function errorText(error: AdminError, m: Messages): string {
     case "rateLimit": return m.admin.errorRateLimit;
     case "lastGroup": return m.session.lastGroup;
     case "invalid": return m.admin.errorInvalid;
+    case "tooMany": return m.session.tooMany;
     default: return m.admin.errorGeneric;
   }
 }
@@ -306,6 +307,14 @@ export function GroupSettingsForm({ groupId, initial }: { groupId: string; initi
             />
             {m.admin.contactsVisible}
           </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={s.admins_auto_host}
+              onChange={(e) => set("admins_auto_host", e.target.checked)}
+            />
+            {m.admin.autoHost}
+          </label>
         </div>
       </details>
       <div className="flex items-center gap-3">
@@ -342,7 +351,12 @@ function ImportSummary({ results }: { results: ImportResult[] }) {
   const count = (s: ImportResult["status"]) => results.filter((r) => r.status === s).length;
   return (
     <p className="text-sm text-green-700 dark:text-green-400">
-      {fmt(m.admin.importDone, { created: count("created"), existing: count("existing"), errors: count("error") })}
+      {fmt(m.admin.importDone, { created: count("created"), guests: count("guest"), existing: count("existing"), errors: count("error") })}
+      {results.some((r) => r.skipped?.length) && (
+        <span className="block text-amber-700 dark:text-amber-400">
+          {fmt(m.admin.skippedContacts, { list: results.flatMap((r) => r.skipped ?? []).join(", ") })}
+        </span>
+      )}
     </p>
   );
 }
@@ -438,6 +452,9 @@ export function AddPersonForm({
           phones: splitList(f.phones),
           nicknames: splitList(f.nicknames),
         };
+        if (!row.first_name.trim() && !row.last_name.trim() && row.nicknames.length === 0) {
+          return setError(m.admin.nameOrNickname);
+        }
         start(async () => {
           const r = await importPeople(chosen, [row]);
           if (!r.ok) return setError(errorText(r.error, m));
@@ -450,10 +467,10 @@ export function AddPersonForm({
         });
       }}
     >
-      <p className={cls.muted}>{m.admin.addPersonHelp}</p>
+      <p className={cls.muted}>{m.admin.addPersonHelp} {m.admin.guestRowHelp}</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        {field("first", m.admin.firstName, "text", true)}
-        {field("last", m.admin.lastName, "text", true)}
+        {field("first", m.admin.firstName)}
+        {field("last", m.admin.lastName)}
       </div>
       {field("emails", m.admin.emails)}
       {field("phones", m.admin.phones)}
@@ -541,7 +558,12 @@ export function CsvImport({
                     const res = results?.[i];
                     return (
                       <tr key={i} className="border-t border-border align-top">
-                        <td className="py-1 pr-2">{r.first_name}</td>
+                        <td className="py-1 pr-2">
+                          {r.first_name}
+                          {isGuestRow(r) && (r.first_name || r.last_name || r.nicknames.length > 0) && (
+                            <span className={`${cls.badge} ml-1`} title={m.admin.guestRowHelp}>{m.session.guestBadge}</span>
+                          )}
+                        </td>
                         <td className="py-1 pr-2">{r.last_name}</td>
                         <td className="py-1 pr-2 break-all">{r.emails.join(", ")}</td>
                         <td className="py-1 pr-2">{r.phones.join(", ")}</td>
@@ -549,7 +571,7 @@ export function CsvImport({
                           {r.nicknames.join(", ")}
                           {res && (
                             <span className={`ml-2 ${res.status === "error" ? "text-red-600 dark:text-red-400" : "text-muted"}`} title={res.error}>
-                              ({res.status === "created" ? m.admin.resultCreated : res.status === "existing" ? m.admin.resultExisting : m.admin.resultError})
+                              ({res.status === "created" ? m.admin.resultCreated : res.status === "guest" ? m.session.guestBadge : res.status === "existing" ? m.admin.resultExisting : m.admin.resultError})
                             </span>
                           )}
                         </td>

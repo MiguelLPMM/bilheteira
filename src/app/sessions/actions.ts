@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { AdminResult } from "@/app/admin/actions";
+import type { AdminError, AdminResult } from "@/app/admin/actions";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
 import { isNosUrl } from "./nos-url";
@@ -17,7 +17,8 @@ function fail(error: { code?: string } | null): SessionResult {
   if (error.code === "42501") return { ok: false, error: "forbidden" };
   if (error.code === "P0422") return { ok: false, error: "lastGroup" };
   if (error.code === "23505") return { ok: false, error: "taken" };
-  if (error.code === "23514" || error.code === "22P02") return { ok: false, error: "invalid" };
+  if (error.code === "P0413") return { ok: false, error: "tooMany" };
+  if (["23514", "22P02", "22023"].includes(error.code ?? "")) return { ok: false, error: "invalid" };
   return { ok: false, error: "generic" };
 }
 
@@ -108,4 +109,104 @@ export async function deleteSession(sessionId: string): Promise<SessionResult> {
   if (error) return fail(error);
   revalidatePath("/");
   redirect("/");
+}
+
+// List of people and seats ------------------------------------------------------
+
+export interface ListEntry {
+  name: string;
+  /** null = guest (no profile). */
+  profile_id: string | null;
+}
+
+/** Save the list; seats already given stay, removed people free theirs, newcomers get the first free. */
+export async function saveSessionList(
+  sessionId: string,
+  entries: ListEntry[],
+): Promise<{ ok: true; hostsAdded: number } | { ok: false; error: AdminError }> {
+  const clean = entries
+    .map((e) => ({ name: e.name.replace(/\s+/g, " ").trim().slice(0, 80), profile_id: e.profile_id || null }))
+    .filter((e) => e.name);
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("save_session_list", { p_session_id: sessionId, p_entries: clean });
+  refresh(sessionId);
+  if (error) return fail(error) as { ok: false; error: AdminError };
+  return { ok: true, hostsAdded: Number((data as { hosts_added?: number } | null)?.hosts_added ?? 0) };
+}
+
+/** Swap the people on two seats (one may be free). */
+export async function swapSeats(sessionId: string, ticketA: string, ticketB: string): Promise<SessionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("swap_seats", { p_ticket_a: ticketA, p_ticket_b: ticketB });
+  refresh(sessionId);
+  return fail(error);
+}
+
+// Guest profiles ------------------------------------------------------------------
+
+const refreshPeople = (profileId: string) => {
+  revalidatePath("/", "layout");
+  revalidatePath(`/admin/people/${profileId}`);
+};
+
+/** A guest becomes a real profile; an email (optional) is added in a group I run. */
+export async function makeProfileReal(
+  profileId: string,
+  first: string,
+  last: string,
+  email: string,
+): Promise<SessionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("make_profile_real", {
+    p_profile_id: profileId,
+    p_first: first.replace(/\s+/g, " ").trim(),
+    p_last: last.replace(/\s+/g, " ").trim(),
+  });
+  if (error) return fail(error);
+  const mail = email.trim().toLowerCase();
+  if (mail) {
+    const [{ data: mine }, { data: theirs }] = await Promise.all([
+      supabase.rpc("my_admin_groups"),
+      supabase.from("group_members").select("group_id").eq("profile_id", profileId),
+    ]);
+    const group = (theirs ?? []).find((t) => (mine ?? []).some((g) => g.id === t.group_id))?.group_id;
+    const { error: mailError } = await supabase.rpc("admin_add_contact", {
+      p_profile_id: profileId,
+      p_kind: "email",
+      p_value: mail,
+      p_group_id: group,
+    });
+    if (mailError) {
+      refreshPeople(profileId);
+      return fail(mailError);
+    }
+  }
+  refreshPeople(profileId);
+  return { ok: true };
+}
+
+export interface MergeConflict {
+  session_id: string;
+  film_title: string;
+  starts_at: string;
+  guest_seat: string | null;
+}
+
+/** Sessions where merging the guest into this person would put them there twice. */
+export async function mergeConflicts(
+  guestId: string,
+  intoId: string,
+): Promise<{ ok: true; conflicts: MergeConflict[] } | { ok: false; error: AdminError }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("merge_conflicts", { p_from: guestId, p_into: intoId });
+  if (error) return fail(error) as { ok: false; error: AdminError };
+  return { ok: true, conflicts: (data ?? []) as MergeConflict[] };
+}
+
+/** Merge a guest into an existing profile (the guest is deleted). */
+export async function mergeProfiles(guestId: string, intoId: string): Promise<SessionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("merge_profiles", { p_from: guestId, p_into: intoId });
+  refreshPeople(intoId);
+  return fail(error);
 }

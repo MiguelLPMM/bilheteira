@@ -3,7 +3,7 @@
  * Creates temporary logins and data (all tagged with a random run id) and deletes them.
  *
  * Cast:
- *   admin   group admin of G (→ host of every session linked to G)
+ *   admin   group admin of G, host of the session
  *   bea     member of G, on the session's list, assigned seat H1
  *   carl    member of G, not on the list
  *   dora    has a profile but is in no group
@@ -79,6 +79,7 @@ beforeAll(async () => {
     film_title: `Test ${run}`, cinema: "Cinemas NOS Test", starts_at: "2030-01-01T20:00:00Z",
   }).select("id").single()).id;
   ok(await service.from("session_groups").insert({ session_id: sessionId, group_id: groupId }));
+  ok(await service.from("session_hosts").insert({ session_id: sessionId, profile_id: profileOf.admin }));
   ok(await service.from("profile_phones").update({ shared_with: [groupId] }).eq("profile_id", profileOf.bea));
   listId = ok(await service.from("session_lists")
     .insert({ session_id: sessionId, is_main: true, raw_text: "Bea\nZé" }).select("id").single()).id;
@@ -408,6 +409,23 @@ describe("admin functions (people and groups)", () => {
     }
   });
 
+  it("people without first and last name are added as guests", async () => {
+    const rows = [
+      { first_name: "Pedro", last_name: "", emails: [mail("pedro")], phones: ["+351 988 888 888"] },
+      { first_name: "", last_name: "", nicknames: [`Tio ${run}`] },
+      { first_name: "", last_name: "" },
+    ];
+    const res = ok(await as.admin.rpc("import_people", { p_group_ids: [groupId], p_rows: rows })) as (ImportResult & { skipped?: string[] })[];
+    expect(res.map((r) => r.status)).toEqual(["guest", "guest", "error"]);
+    expect(res[0].skipped).toEqual([mail("pedro"), "+351 988 888 888"]);
+    const made = ok(await service.from("profiles").select("id, first_name, is_guest, profile_emails!profile_emails_profile_id_fkey(id), profile_phones(id), profile_nicknames(nickname)").in("id", [res[0].profile_id!, res[1].profile_id!]).order("first_name"));
+    expect(made.map((p) => [p.first_name, p.is_guest, p.profile_emails.length, p.profile_phones.length, p.profile_nicknames.map((n) => n.nickname)])).toEqual([
+      ["", true, 0, 0, [`Tio ${run}`]],
+      ["Pedro", true, 0, 0, []],
+    ]);
+    await service.from("profiles").delete().in("id", [res[0].profile_id!, res[1].profile_id!]);
+  });
+
   it("lists the groups someone administers and whether people have logged in", async () => {
     const mine = ok(await as.admin.rpc("my_admin_groups"));
     expect(mine.map((g) => g.id)).toContain(groupId);
@@ -494,6 +512,125 @@ describe("creating sessions from ticket PDFs", () => {
     const seen = ok(await as.admin.rpc("find_tickets", { p_uuids: [code(1), "nope"] }));
     expect(seen).toEqual([{ nos_uuid: code(1), session_id: sid }]);
     expect(ok(await as.dora.rpc("find_tickets", { p_uuids: [code(1)] }))).toEqual([{ nos_uuid: code(1), session_id: null }]);
+  });
+
+  it("saves the list: ticket order, locked seats, freed seats, newcomers first free", async () => {
+    const sid = ok(await as.admin.rpc("create_session", { p_session: screening(`List ${run}`), p_group_ids: [groupId] }));
+    created.push(sid);
+    const code = (n: number) => `${run}-list-${n}`;
+    ok(await as.admin.rpc("add_session_tickets", {
+      p_session_id: sid,
+      p_files: [{ sha256: "abc" }],
+      p_tickets: [ticket("AA", 1, code(1)), ticket("J", 16, code(2)), ticket("J", 15, code(3)), ticket("K", 3, code(4))],
+    }));
+    const save = (entries: { name: string; profile_id: string | null }[], who: Db = as.admin) =>
+      who.rpc("save_session_list", { p_session_id: sid, p_entries: entries });
+    const seats = async () => {
+      const rows = ok(await service.from("tickets").select("seat_row, seat_number, attendee:attendees!tickets_attendee_id_fkey(raw_name)").eq("session_id", sid));
+      return Object.fromEntries(rows.map((t) => [`${t.seat_row}${t.seat_number}`, t.attendee?.raw_name ?? null]));
+    };
+    // carl is a group admin for this test: being put on the list makes him a host.
+    ok(await service.from("group_members").update({ role: "admin" }).eq("group_id", groupId).eq("profile_id", profileOf.carl));
+    try {
+      expect(ok(await as.carl.rpc("is_host", { p_session_id: sid }))).toBe(false); // no implicit hosts
+      ok(await save([
+        { name: "Bea", profile_id: profileOf.bea },
+        { name: "Zé", profile_id: null },
+        { name: "Carl", profile_id: profileOf.carl },
+      ]));
+      expect(await seats()).toEqual({ J15: "Bea", J16: "Zé", K3: "Carl", AA1: null });
+      expect(ok(await as.carl.rpc("is_host", { p_session_id: sid }))).toBe(true);
+
+      // Removed as host, he stays removed when the list is saved again.
+      ok(await service.from("session_hosts").delete().eq("session_id", sid).eq("profile_id", profileOf.carl));
+      ok(await save([
+        { name: "Nova", profile_id: null },
+        { name: "Carl", profile_id: profileOf.carl },
+        { name: "Bea", profile_id: profileOf.bea },
+      ]));
+      // Zé left (J16 freed); Nova, though first on the list, takes the first free seat.
+      expect(await seats()).toEqual({ J15: "Bea", J16: "Nova", K3: "Carl", AA1: null });
+      expect(ok(await as.carl.rpc("is_host", { p_session_id: sid }))).toBe(false);
+
+      const five = Array.from({ length: 5 }, (_, i) => ({ name: `P${i}`, profile_id: null }));
+      expect((await save(five)).error?.code).toBe("P0413");
+      expect((await save([{ name: "A", profile_id: profileOf.bea }, { name: "B", profile_id: profileOf.bea }])).error?.code).toBe("22023");
+      expect((await save([{ name: "Dora", profile_id: profileOf.dora }])).error?.code).toBe("22023"); // not in the groups
+      expect((await save([], as.bea)).error?.code).toBe("42501");
+      expect(await seats()).toEqual({ J15: "Bea", J16: "Nova", K3: "Carl", AA1: null }); // failed saves change nothing
+
+      // Hosts move/swap seats by hand.
+      const ids = Object.fromEntries(ok(await service.from("tickets").select("id, seat_row, seat_number").eq("session_id", sid))
+        .map((t) => [`${t.seat_row}${t.seat_number}`, t.id]));
+      expect((await as.bea.rpc("swap_seats", { p_ticket_a: ids.J15, p_ticket_b: ids.AA1 })).error?.code).toBe("42501");
+      ok(await as.admin.rpc("swap_seats", { p_ticket_a: ids.J15, p_ticket_b: ids.AA1 }));
+      ok(await as.admin.rpc("swap_seats", { p_ticket_a: ids.J16, p_ticket_b: ids.K3 }));
+      expect(await seats()).toEqual({ J15: null, J16: "Carl", K3: "Nova", AA1: "Bea" });
+
+      // Guests are profiles: in the session's group, no contacts.
+      const novaAtt = ok(await service.from("attendees").select("id, profile_id, match_status").eq("session_id", sid).eq("raw_name", "Nova").single());
+      const guest = ok(await service.from("profiles").select("id, first_name, last_name, is_guest").eq("id", novaAtt.profile_id!).single());
+      expect(guest).toMatchObject({ first_name: "", last_name: "", is_guest: true }); // just a nickname
+      expect(ok(await service.from("profile_nicknames").select("nickname").eq("profile_id", guest.id))).toEqual([{ nickname: "Nova" }]);
+      expect(novaAtt.match_status).toBe("guest");
+      expect(ok(await service.from("group_members").select("group_id").eq("profile_id", guest.id))).toEqual([{ group_id: groupId }]);
+      const contact = await as.admin.rpc("admin_add_contact", { p_profile_id: guest.id, p_kind: "phone", p_value: "+351 977 777 777", p_group_id: groupId });
+      expect(contact.error?.code).toBe("22023");
+      // Saving the same guest again keeps the same profile and seat.
+      ok(await save([
+        { name: "Nova", profile_id: null },
+        { name: "Carl", profile_id: profileOf.carl },
+        { name: "Bea", profile_id: profileOf.bea },
+      ]));
+      expect(ok(await service.from("attendees").select("profile_id").eq("id", novaAtt.id).single()).profile_id).toBe(guest.id);
+      expect(await seats()).toEqual({ J15: null, J16: "Carl", K3: "Nova", AA1: "Bea" });
+
+      // Merging the guest into a real person: warned about sessions where both are listed.
+      const sid2 = ok(await as.admin.rpc("create_session", { p_session: screening(`List2 ${run}`), p_group_ids: [groupId] }));
+      created.push(sid2);
+      ok(await as.admin.rpc("add_session_tickets", {
+        p_session_id: sid2, p_files: [{ sha256: "abc" }], p_tickets: [ticket("A", 1, code(11)), ticket("A", 2, code(12))],
+      }));
+      ok(await as.admin.rpc("save_session_list", {
+        p_session_id: sid2,
+        p_entries: [{ name: "Nova", profile_id: guest.id }, { name: "Dora?", profile_id: profileOf.bea }],
+      }));
+      expect((await as.bea.rpc("merge_conflicts", { p_from: guest.id, p_into: profileOf.bea })).error?.code).toBe("42501");
+      const conflicts = ok(await as.admin.rpc("merge_conflicts", { p_from: guest.id, p_into: profileOf.bea }));
+      expect(conflicts.map((c) => [c.session_id, c.guest_seat]).sort()).toEqual([[sid, "K3"], [sid2, "A1"]].sort());
+      expect(ok(await as.admin.rpc("merge_conflicts", { p_from: guest.id, p_into: profileOf.carl })).map((c) => c.session_id)).toEqual([sid]);
+
+      // Into carl: he is only on the first session, so the guest's place there is dropped.
+      expect(ok(await as.admin.rpc("merge_profiles", { p_from: guest.id, p_into: profileOf.carl }))).toBe(1);
+      expect(ok(await service.from("profiles").select("id").eq("id", guest.id))).toHaveLength(0);
+      expect(await seats()).toEqual({ J15: null, J16: "Carl", K3: null, AA1: "Bea" });
+      const carlIn2 = ok(await service.from("attendees").select("raw_name, match_status").eq("session_id", sid2).eq("profile_id", profileOf.carl));
+      expect(carlIn2).toEqual([{ raw_name: "Nova", match_status: "matched" }]);
+      const carlNicks = ok(await service.from("profile_nicknames").select("nickname, group_id").eq("profile_id", profileOf.carl));
+      expect(carlNicks).toContainEqual({ nickname: "Nova", group_id: null });
+
+      // Another guest made into a real profile.
+      ok(await save([{ name: "Tia Rosa", profile_id: null }, { name: "Carl", profile_id: profileOf.carl }]));
+      const rosa = ok(await service.from("attendees").select("profile_id").eq("session_id", sid).eq("raw_name", "Tia Rosa").single()).profile_id!;
+      expect((await as.bea.rpc("make_profile_real", { p_profile_id: rosa, p_first: "Rosa", p_last: "Silva" })).error?.code).toBe("42501");
+      expect((await as.admin.rpc("make_profile_real", { p_profile_id: rosa, p_first: "Rosa", p_last: "" })).error?.code).toBe("22023");
+      ok(await as.admin.rpc("make_profile_real", { p_profile_id: rosa, p_first: "Rosa", p_last: `Silva ${run}` }));
+      profileOf.rosa = rosa;
+      expect(ok(await service.from("profiles").select("is_guest").eq("id", rosa).single()).is_guest).toBe(false);
+      ok(await as.admin.rpc("admin_add_contact", { p_profile_id: rosa, p_kind: "phone", p_value: "+351 977 777 777", p_group_id: groupId }));
+
+      // With the group's admins_auto_host off, an admin put on a list is not made host.
+      ok(await service.from("groups").update({ admins_auto_host: false }).eq("id", groupId));
+      ok(await save([{ name: "Rosa", profile_id: rosa }]));
+      ok(await save([{ name: "Rosa", profile_id: rosa }, { name: "Carl", profile_id: profileOf.carl }]));
+      expect(ok(await as.carl.rpc("is_host", { p_session_id: sid }))).toBe(false);
+    } finally {
+      await service.from("groups").update({ admins_auto_host: true }).eq("id", groupId);
+      await service.from("group_members").update({ role: "member" }).eq("group_id", groupId).eq("profile_id", profileOf.carl);
+      const guests = ok(await service.from("group_members").select("profile:profiles!inner(id, is_guest)").eq("group_id", groupId).eq("profile.is_guest", true));
+      const ids = guests.flatMap((g) => (g.profile ? [g.profile.id] : []));
+      if (ids.length) await service.from("profiles").delete().in("id", ids);
+    }
   });
 
   it("a session keeps at least one group", async () => {

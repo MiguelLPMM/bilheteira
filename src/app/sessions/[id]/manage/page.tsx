@@ -6,11 +6,13 @@ import { getLocale, getMessages } from "@/i18n/server";
 import { getCurrentUser } from "@/lib/auth";
 import { formatPrice, formatSessionTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { type Candidate, normalizeName, personName } from "@/lib/match-names";
 import { compareRows } from "@/lib/tickets/group";
 import { RemoveButton, SelectAdd } from "../../../admin/admin-forms";
 import { addHost, deleteSession, linkSessionGroup, removeHost, setSessionGroup } from "../../actions";
 import { NOS_FILMS_URL } from "../../nos-url";
 import { SessionSettingsForm } from "../../session-forms";
+import { GuestActions, ListEditor, SeatSwap } from "../../session-list";
 import { TicketUpload } from "../../ticket-upload";
 
 export default async function ManageSessionPage({ params }: PageProps<"/sessions/[id]/manage">) {
@@ -28,14 +30,20 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
   ]);
   if (!s) notFound();
 
-  const [linked, allowed, hosts, tickets] = await Promise.all([
+  const [linked, allowed, hosts, tickets, attendeeRows, adminOf] = await Promise.all([
     supabase.from("session_groups").select("group:groups(id, name)").eq("session_id", id),
     supabase.rpc("my_session_groups"),
     supabase.from("session_hosts").select("profile:profiles(id, first_name, last_name)").eq("session_id", id),
     supabase
       .from("tickets")
-      .select("id, seat_row, seat_number, ticket_type, pdf_path, png_path, ticket_prices(price_cents)")
+      .select("id, seat_row, seat_number, ticket_type, pdf_path, png_path, attendee_id, ticket_prices(price_cents)")
       .eq("session_id", id),
+    supabase
+      .from("attendees")
+      .select("id, raw_name, profile_id, position, profile:profiles(id, first_name, last_name, is_guest)")
+      .eq("session_id", id)
+      .order("position"),
+    supabase.rpc("my_admin_groups"),
   ]);
   const groups = (linked.data ?? []).flatMap((r) => (r.group ? [r.group] : []));
   const hostList = (hosts.data ?? []).flatMap((r) => (r.profile ? [r.profile] : []));
@@ -49,10 +57,52 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
   const { data: members } = groups.length
     ? await supabase
         .from("group_members")
-        .select("profile:profiles(id, first_name, last_name)")
+        .select("profile:profiles(id, first_name, last_name, is_guest)")
         .in("group_id", groups.map((g) => g.id))
     : { data: [] };
   const hostIds = new Set(hostList.map((h) => h.id));
+
+  // The list: who can be matched (members of the session's groups + people already on it).
+  const attendees = attendeeRows.data ?? [];
+  const pool = new Map<string, { first_name: string; last_name: string; is_guest: boolean }>();
+  for (const r of members ?? []) if (r.profile) pool.set(r.profile.id, r.profile);
+  for (const a of attendees) if (a.profile) pool.set(a.profile.id, a.profile);
+  const { data: nicknameRows } = pool.size
+    ? await supabase
+        .from("profile_nicknames")
+        .select("profile_id, nickname, group_id")
+        .in("profile_id", [...pool.keys()])
+        .order("created_at")
+    : { data: [] };
+  const linkedIds = new Set(groups.map((g) => g.id));
+  const listCandidates: Candidate[] = [...pool].map(([pid, p]) => ({
+    id: pid,
+    firstName: p.first_name,
+    lastName: p.last_name,
+    isGuest: p.is_guest,
+    // Main nickname first: the session's groups' nicknames, then global ones (oldest first).
+    nicknames: [
+      ...(nicknameRows ?? []).filter((n) => n.profile_id === pid && n.group_id && linkedIds.has(n.group_id)),
+      ...(nicknameRows ?? []).filter((n) => n.profile_id === pid && !n.group_id),
+    ].map((n) => n.nickname),
+  }));
+  const previous = Object.fromEntries(attendees.map((a) => [normalizeName(a.raw_name), a.profile_id ?? "guest"]));
+  const attendeeById = new Map(attendees.map((a) => [a.id, a]));
+  const candidateById = new Map(listCandidates.map((c) => [c.id, c]));
+  const personOf = (attendeeId: string | null) => {
+    const a = attendeeId ? attendeeById.get(attendeeId) : null;
+    if (!a) return null;
+    return {
+      ...a,
+      isGuest: !a.profile || a.profile.is_guest,
+      label: a.profile ? personName(a.profile.first_name, a.profile.last_name, candidateById.get(a.profile.id)?.nicknames) : a.raw_name,
+    };
+  };
+  // Guest actions are for admins of the session's groups (the database checks the details).
+  const canManageGuests = user.isSiteAdmin || (adminOf.data ?? []).some((g) => linkedIds.has(g.id));
+  const mergeOptions = listCandidates
+    .map((c) => ({ id: c.id, name: personName(c.firstName, c.lastName, c.nicknames) + (c.isGuest ? ` (${m.session.guestBadge})` : "") }))
+    .sort((a, b) => a.name.localeCompare(b.name, "pt"));
   const candidates = new Map<string, string>();
   for (const r of members ?? []) {
     if (r.profile && !hostIds.has(r.profile.id)) candidates.set(r.profile.id, `${r.profile.first_name} ${r.profile.last_name}`);
@@ -78,15 +128,43 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
           <thead className="text-xs text-muted">
             <tr>
               <th className="py-1 pr-2">{m.session.seat}</th>
+              <th className="py-1 pr-2">{m.session.person}</th>
               <th className="py-1 pr-2">{m.session.type}</th>
               <th className="py-1 pr-2 text-right">{m.session.price}</th>
               <th className="py-1 text-right">{m.session.files}</th>
             </tr>
           </thead>
           <tbody>
-            {seats.map((t) => (
-              <tr key={t.id} className="border-t border-border">
+            {seats.map((t) => {
+              const who = personOf(t.attendee_id);
+              return (
+              <tr key={t.id} className="border-t border-border align-top">
                 <td className="py-1 pr-2 font-medium">{t.seat_row}{t.seat_number}</td>
+                <td className="py-1 pr-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {who ? <span>{who.label}</span> : <span className="text-muted italic">{m.session.free}</span>}
+                    {who?.isGuest && <span className={cls.badge}>{m.session.guestBadge}</span>}
+                    {seats.length > 1 && (who || attendees.length > 0) && (
+                      <SeatSwap
+                        sessionId={id}
+                        ticketId={t.id}
+                        others={seats
+                          .filter((o) => o.id !== t.id && (who || o.attendee_id))
+                          .map((o) => ({
+                            id: o.id,
+                            label: `${o.seat_row}${o.seat_number} · ${personOf(o.attendee_id)?.label ?? m.session.free}`,
+                          }))}
+                      />
+                    )}
+                  </div>
+                  {who?.isGuest && who.profile_id && canManageGuests && (
+                    <GuestActions
+                      guestId={who.profile_id}
+                      name={who.label}
+                      mergeOptions={mergeOptions.filter((o) => o.id !== who.profile_id)}
+                    />
+                  )}
+                </td>
                 <td className="py-1 pr-2">{t.ticket_type}</td>
                 <td className="py-1 pr-2 text-right">
                   {t.ticket_prices ? formatPrice(t.ticket_prices.price_cents, locale) : ""}
@@ -95,10 +173,22 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
                   {t.pdf_path && t.png_path ? m.session.filesOk : m.session.filesMissing}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
         {missingFiles && <p className="text-sm text-red-600 dark:text-red-400">{m.session.filesMissingHelp}</p>}
+      </Section>
+
+      <Section title={m.session.listTitle} help={m.session.listHelp}>
+        <ListEditor
+          key={attendees.map((a) => `${a.id}:${a.profile_id}`).join(",")}
+          sessionId={id}
+          initialText={attendees.map((a) => a.raw_name).join("\n")}
+          candidates={listCandidates}
+          previous={previous}
+          seatCount={seats.length}
+        />
       </Section>
 
       <Section title={m.session.addMore}>

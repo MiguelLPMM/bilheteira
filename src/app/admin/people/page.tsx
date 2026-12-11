@@ -3,6 +3,7 @@ import { Page, Section, cls } from "@/components/ui";
 import { getMessages } from "@/i18n/server";
 import { requireSiteAdmin } from "@/lib/admin";
 import { normalize } from "@/lib/people-csv";
+import { personName } from "@/lib/match-names";
 import { createClient } from "@/lib/supabase/server";
 import { AddPersonForm, CsvImport } from "../admin-forms";
 
@@ -16,7 +17,7 @@ export default async function PeopleAdminPage({ searchParams }: PageProps<"/admi
   const { data } = await supabase
     .from("profiles")
     .select(
-      "id, first_name, last_name, profile_emails!profile_emails_profile_id_fkey(email), profile_nicknames(nickname), group_members(group:groups(name))",
+      "id, first_name, last_name, is_guest, profile_emails!profile_emails_profile_id_fkey(email), profile_nicknames(nickname), group_members(group:groups(name))",
     )
     .order("first_name")
     .order("last_name");
@@ -60,7 +61,8 @@ export default async function PeopleAdminPage({ searchParams }: PageProps<"/admi
               return (
                 <li key={p.id}>
                   <Link href={`/admin/people/${p.id}`} className="flex flex-wrap items-baseline gap-x-3 px-4 py-2 hover:bg-card">
-                    <span className="font-medium">{p.first_name} {p.last_name}</span>
+                    <span className="font-medium">{personName(p.first_name, p.last_name, p.profile_nicknames.map((n) => n.nickname))}</span>
+                    {p.is_guest && <span className={cls.badge}>{m.session.guestBadge}</span>}
                     <span className="text-xs text-muted">{groups.length ? groups.join(", ") : m.admin.noGroup}</span>
                   </Link>
                 </li>

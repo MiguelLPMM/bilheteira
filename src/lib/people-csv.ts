@@ -101,9 +101,13 @@ export function parsePeopleCsv(text: string): ParsedPeople {
       else row[f].push(...split(v));
     });
     row.emails = row.emails.map((e) => e.toLowerCase());
-    if (!row.first_name || !row.last_name) problems.push({ line, problem: "name" });
+    // Without first AND last name the person becomes a guest; with nothing at all it's a problem.
+    if (!row.first_name && !row.last_name && row.nicknames.length === 0) problems.push({ line, problem: "name" });
     for (const e of row.emails) if (!EMAIL_RE.test(e)) problems.push({ line, problem: "email", value: e });
     rows.push(row);
   });
   return { rows, problems, unknownColumns };
 }
+
+/** A row without first and last name is added as a guest (no emails or phones kept). */
+export const isGuestRow = (r: PersonRow) => !r.first_name || !r.last_name;

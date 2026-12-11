@@ -4,8 +4,10 @@ import { Page, Section, cls } from "@/components/ui";
 import { fmt } from "@/i18n/messages";
 import { getMessages } from "@/i18n/server";
 import { requireSiteAdmin } from "@/lib/admin";
+import { personName } from "@/lib/match-names";
 import { createClient } from "@/lib/supabase/server";
 import { addContact, addNickname, deletePerson, removeContact, removeMember, removeNickname } from "../../actions";
+import { GuestActions } from "../../../sessions/session-list";
 import { AddToGroupForm, InlineAdd, RemoveButton, RenameForm, ReviewEmail, SharingPicker } from "../../admin-forms";
 
 export default async function PersonAdminPage({ params }: PageProps<"/admin/people/[id]">) {
@@ -17,17 +19,20 @@ export default async function PersonAdminPage({ params }: PageProps<"/admin/peop
   const { data: p } = await supabase
     .from("profiles")
     .select(
-      "id, first_name, last_name, profile_emails!profile_emails_profile_id_fkey(id, email, verified, pending, shared_with), profile_phones(id, phone, shared_with), profile_nicknames(id, nickname, group:groups(id, name)), group_members(role, group:groups(id, name))",
+      "id, first_name, last_name, is_guest, profile_emails!profile_emails_profile_id_fkey(id, email, verified, pending, shared_with), profile_phones(id, phone, shared_with), profile_nicknames(id, nickname, group:groups(id, name)), group_members(role, group:groups(id, name))",
     )
     .eq("id", id)
     .maybeSingle();
   if (!p) notFound();
 
-  const [{ data: hasLogin }, { data: allGroups }] = await Promise.all([
+  const [{ data: hasLogin }, { data: allGroups }, { data: everyone }] = await Promise.all([
     supabase.rpc("profile_has_login", { p_profile_id: id }),
     supabase.from("groups").select("id, name").order("name"),
+    p.is_guest
+      ? supabase.from("profiles").select("id, first_name, last_name, is_guest, profile_nicknames(nickname)").neq("id", id).order("first_name").limit(2000)
+      : Promise.resolve({ data: [] }),
   ]);
-  const name = `${p.first_name} ${p.last_name}`;
+  const name = personName(p.first_name, p.last_name, p.profile_nicknames.map((n) => n.nickname));
   const memberOf = new Set(p.group_members.map((g) => g.group?.id));
   const personGroups = p.group_members.flatMap((g) => (g.group ? [{ id: g.group.id, name: g.group.name }] : []));
   const isMe = id === ctx.user.profile.id;
@@ -37,7 +42,23 @@ export default async function PersonAdminPage({ params }: PageProps<"/admin/peop
       title={name}
       back={<Link href="/admin/people" className="text-sm text-muted hover:underline">← {m.admin.people}</Link>}
     >
-      {!hasLogin && <span className={cls.badge}>{m.admin.neverLoggedIn}</span>}
+      {p.is_guest ? (
+        <div className="space-y-2">
+          <span className={cls.badge}>{m.session.guestBadge}</span>
+          <div>
+            <GuestActions
+              guestId={id}
+              name={name.trim()}
+              mergeOptions={(everyone ?? []).map((o) => ({
+                id: o.id,
+                name: personName(o.first_name, o.last_name, o.profile_nicknames.map((n) => n.nickname)) + (o.is_guest ? ` (${m.session.guestBadge})` : ""),
+              }))}
+            />
+          </div>
+        </div>
+      ) : (
+        !hasLogin && <span className={cls.badge}>{m.admin.neverLoggedIn}</span>
+      )}
 
       <Section title={m.admin.editPerson}>
         <RenameForm profileId={id} firstName={p.first_name} lastName={p.last_name} />

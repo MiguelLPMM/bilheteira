@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectDelimiter, parseCsv, parsePeopleCsv } from "./people-csv";
+import { detectDelimiter, isGuestRow, parseCsv, parsePeopleCsv } from "./people-csv";
 
 describe("parseCsv", () => {
   it("handles quotes, escaped quotes, CRLF and a BOM", () => {
@@ -35,12 +35,15 @@ describe("parsePeopleCsv", () => {
   });
 
   it("splits a full-name column and reports problems with line numbers", () => {
-    const csv = "name,email,notes\nMaria Joana Santos,maria@x.pt,hi\nPedro,bad-email,\n";
+    const csv = "name,email,notes\nMaria Joana Santos,maria@x.pt,hi\nPedro,bad-email,\n,x@y.pt,\n";
     const { rows, problems, unknownColumns } = parsePeopleCsv(csv);
     expect(rows[0]).toMatchObject({ first_name: "Maria", last_name: "Joana Santos" });
+    // Pedro (no surname) becomes a guest; a row with no name and no nickname is a problem.
+    expect(isGuestRow(rows[1])).toBe(true);
+    expect(isGuestRow(rows[0])).toBe(false);
     expect(problems).toEqual([
-      { line: 3, problem: "name" },
       { line: 3, problem: "email", value: "bad-email" },
+      { line: 4, problem: "name" },
     ]);
     expect(unknownColumns).toEqual(["notes"]);
   });
