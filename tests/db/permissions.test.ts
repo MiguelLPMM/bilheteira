@@ -822,3 +822,81 @@ describe("ticket files I can open", () => {
     }
   });
 });
+
+describe("seat swaps and check-in", () => {
+  it("follows the group's swap policy; changed seats drop requests; check-in", async () => {
+    const sid = ok(await service.from("sessions").insert({ film_title: `Swaps ${run}`, cinema: "Cinemas NOS Test", starts_at: "2030-01-02T20:00:00Z" }).select("id").single()).id;
+    try {
+      ok(await service.from("session_groups").insert({ session_id: sid, group_id: groupId }));
+      ok(await service.from("session_hosts").insert({ session_id: sid, profile_id: profileOf.admin }));
+      const list = ok(await service.from("session_lists").insert({ session_id: sid, is_main: true }).select("id").single()).id;
+      const [aBea, aCarl] = ok(await service.from("attendees").insert([
+        { session_id: sid, list_id: list, position: 0, raw_name: "Bea", profile_id: profileOf.bea, match_status: "matched" },
+        { session_id: sid, list_id: list, position: 1, raw_name: "Carl", profile_id: profileOf.carl, match_status: "matched" },
+      ]).select("id, position").order("position")).map((a) => a.id);
+      const [x1, x2, x3] = ok(await service.from("tickets").insert([
+        { session_id: sid, list_id: list, seat_row: "X", seat_number: 1, crop_top: 0, attendee_id: aBea },
+        { session_id: sid, list_id: list, seat_row: "X", seat_number: 2, crop_top: 0, attendee_id: aCarl },
+        { session_id: sid, list_id: list, seat_row: "X", seat_number: 3, crop_top: 0 },
+      ]).select("id, seat_number").order("seat_number")).map((t) => t.id);
+      const seats = async () => Object.fromEntries(ok(await service.from("tickets").select("seat_number, attendee_id").eq("session_id", sid))
+        .map((t) => [`X${t.seat_number}`, t.attendee_id === aBea ? "bea" : t.attendee_id === aCarl ? "carl" : null]));
+      const open = async () => ok(await service.from("swap_requests").select("id").eq("session_id", sid).eq("status", "pending").single()).id;
+      const policy = (p: "both" | "both_or_admin" | "admin") => service.from("groups").update({ swap_policy: p }).eq("id", groupId);
+
+      // Default (both or admin): carl accepts.
+      expect(ok(await as.bea.rpc("request_swap", { p_my_ticket: x1, p_their_ticket: x2 }))).toBe("pending");
+      expect((await as.carl.rpc("request_swap", { p_my_ticket: x1, p_their_ticket: x2 })).error?.code).toBe("42501");
+      let req = await open();
+      expect(await count(as.carl.from("swap_requests").select("id").eq("id", req))).toBe(1);
+      expect(await count(as.dora.from("swap_requests").select("id").eq("id", req))).toBe(0);
+      expect(ok(await as.carl.rpc("respond_swap", { p_id: req, p_accept: true }))).toBe("applied");
+      expect(await seats()).toEqual({ X1: "carl", X2: "bea", X3: null });
+      // …or an admin approves.
+      ok(await as.bea.rpc("request_swap", { p_my_ticket: x2, p_their_ticket: x1 }));
+      expect(ok(await as.admin.rpc("decide_swap", { p_id: await open(), p_approve: true }))).toBe("applied");
+      expect(await seats()).toEqual({ X1: "bea", X2: "carl", X3: null });
+
+      // "both": only the other person; they can refuse.
+      ok(await policy("both"));
+      ok(await as.bea.rpc("request_swap", { p_my_ticket: x1, p_their_ticket: x2 }));
+      req = await open();
+      expect((await as.admin.rpc("decide_swap", { p_id: req, p_approve: true })).error?.code).toBe("42501");
+      expect(ok(await as.carl.rpc("respond_swap", { p_id: req, p_accept: false }))).toBe("rejected");
+
+      // "admin": the other person can't accept; an admin approves.
+      ok(await policy("admin"));
+      ok(await as.bea.rpc("request_swap", { p_my_ticket: x1, p_their_ticket: x2 }));
+      req = await open();
+      expect((await as.carl.rpc("respond_swap", { p_id: req, p_accept: true })).error?.code).toBe("42501");
+      expect(ok(await as.admin.rpc("decide_swap", { p_id: req, p_approve: true }))).toBe("applied");
+      expect(await seats()).toEqual({ X1: "carl", X2: "bea", X3: null });
+
+      // A host moving a seat drops the request that assumed it; cancelling works too.
+      ok(await policy("both_or_admin"));
+      ok(await as.bea.rpc("request_swap", { p_my_ticket: x2, p_their_ticket: x1 }));
+      req = await open();
+      ok(await as.admin.rpc("swap_seats", { p_ticket_a: x2, p_ticket_b: x3 }));
+      expect(ok(await service.from("swap_requests").select("status").eq("id", req).single()).status).toBe("stale");
+      ok(await as.bea.rpc("request_swap", { p_my_ticket: x3, p_their_ticket: x1 }));
+      req = await open();
+      expect((await as.carl.rpc("cancel_swap", { p_id: req })).error).not.toBeNull();
+      ok(await as.bea.rpc("cancel_swap", { p_id: req }));
+      expect(ok(await service.from("swap_requests").select("status").eq("id", req).single()).status).toBe("cancelled");
+
+      // Check-in: myself; hosts mark anyone; others can't.
+      const arrived = async (a: string) => !!ok(await service.from("attendees").select("checked_in_at").eq("id", a).single()).checked_in_at;
+      ok(await as.bea.rpc("check_in", { p_session_id: sid }));
+      expect(await arrived(aBea)).toBe(true);
+      expect((await as.carl.rpc("check_in", { p_session_id: sid, p_attendee_id: aBea, p_arrived: false })).error?.code).toBe("42501");
+      ok(await as.admin.rpc("check_in", { p_session_id: sid, p_attendee_id: aCarl }));
+      expect(await arrived(aCarl)).toBe(true);
+      ok(await as.bea.rpc("check_in", { p_session_id: sid, p_arrived: false }));
+      expect(await arrived(aBea)).toBe(false);
+      expect((await as.dora.rpc("check_in", { p_session_id: sid })).error?.code).toBe("P0002");
+    } finally {
+      await service.from("groups").update({ swap_policy: "both_or_admin" }).eq("id", groupId);
+      await service.from("sessions").delete().eq("id", sid);
+    }
+  });
+});

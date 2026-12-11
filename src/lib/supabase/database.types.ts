@@ -792,6 +792,92 @@ export type Database = {
           },
         ]
       }
+      swap_requests: {
+        Row: {
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          from_attendee: string
+          from_ticket: string
+          id: string
+          policy: Database["public"]["Enums"]["swap_policy"]
+          session_id: string
+          status: string
+          to_attendee: string
+          to_ticket: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          from_attendee: string
+          from_ticket: string
+          id?: string
+          policy: Database["public"]["Enums"]["swap_policy"]
+          session_id: string
+          status?: string
+          to_attendee: string
+          to_ticket: string
+        }
+        Update: {
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          from_attendee?: string
+          from_ticket?: string
+          id?: string
+          policy?: Database["public"]["Enums"]["swap_policy"]
+          session_id?: string
+          status?: string
+          to_attendee?: string
+          to_ticket?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "swap_requests_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "swap_requests_from_attendee_fkey"
+            columns: ["from_attendee"]
+            isOneToOne: false
+            referencedRelation: "attendees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "swap_requests_from_ticket_fkey"
+            columns: ["from_ticket"]
+            isOneToOne: false
+            referencedRelation: "tickets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "swap_requests_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "swap_requests_to_attendee_fkey"
+            columns: ["to_attendee"]
+            isOneToOne: false
+            referencedRelation: "attendees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "swap_requests_to_ticket_fkey"
+            columns: ["to_ticket"]
+            isOneToOne: false
+            referencedRelation: "tickets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ticket_grants: {
         Row: {
           attendee_id: string
@@ -963,6 +1049,15 @@ export type Database = {
         Returns: undefined
       }
       cancel_removal: { Args: { p_request_id: string }; Returns: undefined }
+      cancel_swap: { Args: { p_id: string }; Returns: undefined }
+      check_in: {
+        Args: {
+          p_arrived?: boolean
+          p_attendee_id?: string
+          p_session_id: string
+        }
+        Returns: undefined
+      }
       create_group: { Args: { p_name: string }; Returns: string }
       create_session: {
         Args: { p_group_ids: string[]; p_session: Json }
@@ -975,6 +1070,10 @@ export type Database = {
           p_request_id: string
         }
         Returns: undefined
+      }
+      decide_swap: {
+        Args: { p_approve: boolean; p_id: string }
+        Returns: string
       }
       find_tickets: {
         Args: { p_uuids: string[] }
@@ -1062,6 +1161,14 @@ export type Database = {
       my_sessions: { Args: Record<PropertyKey, never>; Returns: string[] }
       profile_has_login: { Args: { p_profile_id: string }; Returns: boolean }
       request_removal: { Args: { p_id: string; p_kind: string }; Returns: Json }
+      request_swap: {
+        Args: { p_my_ticket: string; p_their_ticket: string }
+        Returns: string
+      }
+      respond_swap: {
+        Args: { p_accept: boolean; p_id: string }
+        Returns: string
+      }
       review_email: {
         Args: { p_approve: boolean; p_email_id: string }
         Returns: undefined

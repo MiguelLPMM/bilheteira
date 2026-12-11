@@ -41,3 +41,9 @@ export function formatCountdown(ms: number): string {
   if (h > 0) return `${h}h ${String(m).padStart(2, "0")}min`;
   return `${m}:${String(s % 60).padStart(2, "0")}`;
 }
+
+/** "Já entrei" (ticket passed at the door) is offered from 15 minutes before the start until
+ *  the end. */
+export function checkInOpen(startsAt: number, endsAt: number | null, now: number): boolean {
+  return now >= startsAt - 15 * MIN && now < (endsAt ?? startsAt + DEFAULT_LENGTH);
+}

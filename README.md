@@ -17,7 +17,7 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 2     | Database schema, permissions, storage             | done        |
 | 3     | Login, profile, language and theme                | done        |
 | 4     | Admin: people, groups, upload, list, assignments, removal requests | done |
-| 5     | User: sessions, countdown, tickets                | in progress (home cards, session page, ticket actions done) |
+| 5     | User: sessions, countdown, tickets, swaps, check-in | done |
 | 6+    | Timeline, PWA, push, calendar, posters, Gmail import |          |
 
 ## Getting started
@@ -222,6 +222,19 @@ browser blocks it after the download, a second tap shares), plus PDF presets for
 row, per run of seats, per seat). Files are fetched when you
 act: the server action `ticketFiles` signs fresh 5-minute links (storage rules check again)
 and writes the action to `access_log` as you. Merging happens in the browser (pdf-lib).
+
+**Seat swaps** (`swap_requests`): someone on the list taps another person's seat and proposes a
+swap (`request_swap`). Who decides follows the group's swap setting — the strictest when the
+session is in several groups: *both* (the other person accepts, `respond_swap`), *both or
+admin* (default: the other person, or an approver with `decide_swap`), *admin*. Approvers are
+the session's hosts and the admins of its groups; their own proposals apply at once. A new
+proposal replaces your previous one, `cancel_swap` withdraws it, and any change of who sits on
+either seat drops the request (`stale`). Pending requests show above the grid on the session
+page with the buttons each person may use.
+
+**Check-in** means "my ticket has been scanned at the door". From 15 minutes before the start
+until the end, people on the list get "Já entrei" (`check_in`, undo possible). Everyone on the
+session page sees ✓ per person and "x de y já entraram"; hosts can also mark people themselves.
 
 **Uploading tickets** happens in the browser: the PDFs are read and each seat is cut into its
 own PDF and PNG there, then uploaded with the user's login (storage rules allow hosts only).

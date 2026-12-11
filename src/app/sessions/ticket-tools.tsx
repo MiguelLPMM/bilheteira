@@ -8,6 +8,7 @@ import type { GridColumn } from "@/lib/seat-grid";
 import { copyPng, downloadBlob, shareFiles } from "@/lib/tickets/browser";
 import { groupSeats, safeFileName, selectionLabel } from "@/lib/tickets/group";
 import type { GroupMode } from "@/lib/tickets/types";
+import { SwapPropose } from "./session-people";
 import { type TicketAction, ticketFiles } from "./ticket-files";
 
 export interface SeatCell {
@@ -54,17 +55,21 @@ function errorText(e: unknown, m: Messages) {
 /**
  * The seat grid with ticket actions underneath. Tapping a seat I can open selects it (my own
  * seats are selected at first); "Escolher vários" switches to tapping several on and off.
+ * When I have a seat, tapping someone else's also offers to swap with them.
  */
 export function SeatPicker({
   sessionId,
   film,
   columns,
   rows,
+  canSwap,
 }: {
   sessionId: string;
   film: string;
   columns: GridColumn[];
   rows: { row: string; cells: (SeatCell | null)[] }[];
+  /** I'm on the list with a seat (I may propose swaps). */
+  canSwap: boolean;
 }) {
   const { m } = useI18n();
   const all = rows.flatMap((r) => r.cells.filter((c): c is SeatCell => !!c));
@@ -72,11 +77,15 @@ export function SeatPicker({
   const myOpenable = openable.filter((c) => c.mine);
   const [multi, setMulti] = useState(myOpenable.length > 1);
   const [picked, setPicked] = useState<Set<string>>(() => new Set(myOpenable.map((c) => c.id)));
-  const selected = openable.filter((c) => picked.has(c.id));
+  const mine = all.filter((c) => c.mine);
+  const swappable = (c: SeatCell) => canSwap && c.taken && !c.mine;
+  const tappable = (c: SeatCell) => c.openable || swappable(c);
+  const selected = all.filter((c) => picked.has(c.id));
 
   const tap = (c: SeatCell) => {
-    if (!c.openable) return;
+    if (!tappable(c)) return;
     if (!multi) return setPicked(new Set([c.id]));
+    if (!c.openable) return;
     setPicked((p) => {
       const next = new Set(p);
       if (next.has(c.id)) next.delete(c.id);
@@ -87,6 +96,7 @@ export function SeatPicker({
   const switchMode = () => {
     // Back to one: keep the first selected seat.
     if (multi) setPicked(new Set(selected.slice(0, 1).map((c) => c.id)));
+    else setPicked(new Set(selected.filter((c) => c.openable).map((c) => c.id)));
     setMulti(!multi);
   };
 
@@ -137,7 +147,7 @@ export function SeatPicker({
                 </>
               );
               const box = `flex min-w-0 flex-col rounded-md border px-1.5 py-1 text-left text-xs ${look}`;
-              return c.openable ? (
+              return tappable(c) ? (
                 <button key={c.id} type="button" aria-pressed={on} onClick={() => tap(c)} className={`${box} hover:brightness-110`}>
                   {inner}
                 </button>
@@ -149,7 +159,7 @@ export function SeatPicker({
         </div>
       </div>
 
-      {openable.length > 0 && (
+      {(openable.length > 0 || canSwap) && (
         <div className={`${cls.card} space-y-2`}>
           {selected.length === 0 ? (
             <p className={cls.muted}>{m.session.tapHint}</p>
@@ -159,7 +169,17 @@ export function SeatPicker({
                 <span className="text-sm text-muted">{title}</span>{" "}
                 <span className="text-2xl font-bold">{selectionLabel(selected)}</span>
               </p>
-              <TicketActions key={selected.map((c) => c.id).join()} sessionId={sessionId} film={film} tickets={selected} />
+              {selected.every((c) => c.openable) && (
+                <TicketActions key={`actions-${selected.map((c) => c.id).join()}`} sessionId={sessionId} film={film} tickets={selected} />
+              )}
+              {selected.length === 1 && swappable(selected[0]) && (
+                <SwapPropose
+                  key={`swap-${selected[0].id}`}
+                  sessionId={sessionId}
+                  theirTicket={selected[0].id}
+                  mySeats={mine.map((c) => ({ id: c.id, label: `${c.row}${c.seat}` }))}
+                />
+              )}
             </>
           )}
         </div>

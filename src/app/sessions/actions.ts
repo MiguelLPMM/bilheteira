@@ -30,6 +30,7 @@ async function isHost(sessionId: string) {
 
 const refresh = (sessionId: string) => {
   revalidatePath(`/sessions/${sessionId}/manage`);
+  revalidatePath(`/sessions/${sessionId}`);
   revalidatePath("/");
 };
 
@@ -138,6 +139,47 @@ export async function saveSessionList(
 export async function swapSeats(sessionId: string, ticketA: string, ticketB: string): Promise<SessionResult> {
   const supabase = await createClient();
   const { error } = await supabase.rpc("swap_seats", { p_ticket_a: ticketA, p_ticket_b: ticketB });
+  refresh(sessionId);
+  return fail(error);
+}
+
+// Seat swaps and check-in -----------------------------------------------------------
+
+export type SwapResult = { ok: true; status: string } | { ok: false; error: AdminError };
+
+async function swapDone(
+  sessionId: string,
+  res: { data: unknown; error: { code?: string } | null },
+): Promise<SwapResult> {
+  refresh(sessionId);
+  if (res.error) return fail(res.error) as { ok: false; error: AdminError };
+  return { ok: true, status: typeof res.data === "string" ? res.data : "done" };
+}
+
+/** Propose swapping my seat with someone's ("applied" at once if I may approve swaps). */
+export async function requestSwap(sessionId: string, myTicket: string, theirTicket: string) {
+  const supabase = await createClient();
+  return swapDone(sessionId, await supabase.rpc("request_swap", { p_my_ticket: myTicket, p_their_ticket: theirTicket }));
+}
+/** The other person accepts or refuses. */
+export async function respondSwap(sessionId: string, requestId: string, accept: boolean) {
+  const supabase = await createClient();
+  return swapDone(sessionId, await supabase.rpc("respond_swap", { p_id: requestId, p_accept: accept }));
+}
+/** A host or group admin approves or refuses. */
+export async function decideSwap(sessionId: string, requestId: string, approve: boolean) {
+  const supabase = await createClient();
+  return swapDone(sessionId, await supabase.rpc("decide_swap", { p_id: requestId, p_approve: approve }));
+}
+export async function cancelSwap(sessionId: string, requestId: string) {
+  const supabase = await createClient();
+  return swapDone(sessionId, await supabase.rpc("cancel_swap", { p_id: requestId }));
+}
+
+/** "Cheguei" for myself, or (hosts) for anyone on the list. */
+export async function checkIn(sessionId: string, arrived: boolean, attendeeId?: string): Promise<SessionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("check_in", { p_session_id: sessionId, p_attendee_id: attendeeId, p_arrived: arrived });
   refresh(sessionId);
   return fail(error);
 }

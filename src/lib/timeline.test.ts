@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCountdown, isUrgent, sessionPhase } from "./timeline";
+import { checkInOpen, formatCountdown, isUrgent, sessionPhase } from "./timeline";
 
 const MIN = 60_000;
 const start = Date.parse("2026-12-16T20:10:00Z");
@@ -30,5 +30,14 @@ describe("formatCountdown", () => {
     expect(formatCountdown(2 * 60 * MIN + 5 * MIN + 30_000)).toBe("2h 05min");
     expect(formatCountdown(12 * MIN + 4_900)).toBe("12:04");
     expect(formatCountdown(-5)).toBe("0:00");
+  });
+});
+
+describe("checkInOpen", () => {
+  it("opens 15 minutes before the start and closes at the end", () => {
+    expect(checkInOpen(start, end, start - 16 * MIN)).toBe(false);
+    expect(checkInOpen(start, end, start - 15 * MIN)).toBe(true);
+    expect(checkInOpen(start, end, end - 1)).toBe(true);
+    expect(checkInOpen(start, end, end)).toBe(false);
   });
 });

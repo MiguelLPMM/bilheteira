@@ -8,8 +8,10 @@ import { getCurrentUser } from "@/lib/auth";
 import { displayNames } from "@/lib/display-names";
 import { formatSessionTime } from "@/lib/format";
 import { seatGrid } from "@/lib/seat-grid";
+import { checkInOpen } from "@/lib/timeline";
 import { createClient } from "@/lib/supabase/server";
 import { NOS_FILMS_URL } from "../nos-url";
+import { CheckInButton, SwapRequestItem } from "../session-people";
 import { type SeatCell, SeatPicker } from "../ticket-tools";
 
 export default async function SessionPage({ params }: PageProps<"/sessions/[id]">) {
@@ -32,14 +34,19 @@ export default async function SessionPage({ params }: PageProps<"/sessions/[id]"
     );
   }
 
-  const [host, groupRows, ticketRows, attendeeRows, mine, accessible] = await Promise.all([
+  const [host, groupRows, ticketRows, attendeeRows, mine, accessible, swapRows, adminGroups] = await Promise.all([
     user ? supabase.rpc("is_host", { p_session_id: id }) : { data: false },
     supabase.from("session_groups").select("group_id").eq("session_id", id),
     // Each of these is empty when the session's visibility hides it from me.
     supabase.from("tickets").select("id, seat_row, seat_number, attendee_id").eq("session_id", id),
-    supabase.from("attendees").select("id, raw_name, position, profile_id").eq("session_id", id).order("position"),
+    supabase.from("attendees").select("id, raw_name, position, profile_id, checked_in_at").eq("session_id", id).order("position"),
     user?.profile ? supabase.rpc("my_seats", { p_session_ids: [id] }) : { data: [] },
     user?.profile ? supabase.rpc("accessible_tickets", { p_session_id: id }) : { data: [] },
+    // Pending swaps I'm part of or may approve (RLS).
+    user?.profile
+      ? supabase.from("swap_requests").select("id, from_ticket, to_ticket, from_attendee, to_attendee, policy").eq("session_id", id).eq("status", "pending").order("created_at")
+      : { data: [] },
+    user?.profile ? supabase.rpc("my_admin_groups") : { data: [] },
   ]);
   const tickets = ticketRows.data ?? [];
   const attendees = attendeeRows.data ?? [];
@@ -72,6 +79,42 @@ export default async function SessionPage({ params }: PageProps<"/sessions/[id]"
   mySeats.forEach((t) => add({ id: t.ticket_id, seat_row: t.seat_row, seat_number: t.seat_number, attendee_id: myAttendee?.id ?? "me" }));
   const grid = seatGrid([...cells.values()].map((c) => ({ ...c, seat_row: c.row, seat_number: c.seat })));
 
+  // Swaps: hosts and admins of the session's groups approve.
+  const linkedIds = new Set((groupRows.data ?? []).map((g) => g.group_id));
+  const approver = !!host.data || (adminGroups.data ?? []).some((g) => linkedIds.has(g.id));
+  const seatLabel = (ticketId: string) => {
+    const c = cells.get(ticketId);
+    return c ? `${c.row}${c.seat}` : "?";
+  };
+  const nameOf = (attendeeId: string) => names.get(attendeeId) ?? "?";
+  const myAttendeeId = myAttendee?.id;
+  const swaps = (swapRows.data ?? []).map((q) => {
+    const fromMe = q.from_attendee === myAttendeeId, toMe = q.to_attendee === myAttendeeId;
+    const target = nameOf(q.to_attendee);
+    const who = q.policy === "admin" ? m.session.anAdmin : q.policy === "both" ? target : fmt(m.session.orAnAdmin, { name: target });
+    const text = fromMe
+      ? fmt(m.session.swapOutgoing, { mine: seatLabel(q.from_ticket), theirs: seatLabel(q.to_ticket), name: target })
+      : toMe
+        ? fmt(m.session.swapIncoming, { name: nameOf(q.from_attendee), theirs: seatLabel(q.from_ticket), mine: seatLabel(q.to_ticket) })
+        : fmt(m.session.swapOthers, { a: nameOf(q.from_attendee), seatA: seatLabel(q.from_ticket), b: target, seatB: seatLabel(q.to_ticket) });
+    const mayApprove = approver && !fromMe && !toMe && q.policy !== "both";
+    return {
+      id: q.id,
+      text,
+      // When it's my call, no "waiting for" note.
+      waiting: toMe && q.policy !== "admin" ? "" : fmt(m.session.waitingFor, { who }),
+      can: {
+        cancel: fromMe,
+        accept: toMe && q.policy !== "admin",
+        refuse: toMe,
+        approve: mayApprove,
+        reject: mayApprove,
+      },
+    };
+  });
+  const showCheckIn = !!myAttendee && checkInOpen(Date.parse(s.starts_at), s.ends_at ? Date.parse(s.ends_at) : null, nowMs());
+  const arrivedCount = attendees.filter((a) => a.checked_in_at).length;
+
   return (
     <Page title={s.film_title} back={<Link href="/" className="text-sm text-muted hover:underline">← {m.nav.home}</Link>}>
       <div className={`${cls.card} space-y-1`}>
@@ -87,7 +130,22 @@ export default async function SessionPage({ params }: PageProps<"/sessions/[id]"
             <Link href={`/sessions/${id}/manage`} className={`${cls.ghost} border border-border`}>{m.session.manage}</Link>
           )}
         </div>
+        {showCheckIn && (
+          <div className="pt-2">
+            <CheckInButton sessionId={id} arrived={!!myAttendee?.checked_in_at} />
+          </div>
+        )}
       </div>
+
+      {swaps.length > 0 && (
+        <Section title={m.session.swapTitle}>
+          <ul className="divide-y divide-border rounded-md border border-amber-400">
+            {swaps.map((q) => (
+              <SwapRequestItem key={q.id} sessionId={id} requestId={q.id} text={q.text} waiting={q.waiting} can={q.can} />
+            ))}
+          </ul>
+        </Section>
+      )}
 
       {cells.size > 0 && (
         <Section title={`${m.session.seatsTitle} (${cells.size})`}>
@@ -96,6 +154,7 @@ export default async function SessionPage({ params }: PageProps<"/sessions/[id]"
             film={s.film_title}
             columns={grid.columns}
             rows={grid.rows.map((r) => ({ row: r.row, cells: r.cells.map((c) => (c ? cells.get(c.id)! : null)) }))}
+            canSwap={mySeats.length > 0}
           />
         </Section>
       )}
@@ -104,12 +163,22 @@ export default async function SessionPage({ params }: PageProps<"/sessions/[id]"
       )}
 
       {attendees.length > 0 && (
-        <Section title={fmt(m.session.listCount, { n: attendees.length })}>
+        <Section
+          title={fmt(m.session.listCount, { n: attendees.length })}
+          actions={arrivedCount > 0 ? <span className="text-sm text-muted">{fmt(m.session.arrivedCount, { n: arrivedCount, total: attendees.length })}</span> : undefined}
+        >
           <ol className="divide-y divide-border rounded-md border border-border text-sm">
             {attendees.map((a, i) => (
               <li key={a.id} className={`flex items-center justify-between gap-3 px-3 py-1.5 ${a.id === myAttendee?.id ? "font-semibold" : ""}`}>
                 <span><span className="mr-2 text-muted">{i + 1}.</span>{names.get(a.id)}</span>
-                <span className="text-muted">{seatOf.get(a.id) ?? ""}</span>
+                <span className="flex items-center gap-2">
+                  <span className="text-muted">{seatOf.get(a.id) ?? ""}</span>
+                  {host.data ? (
+                    <CheckInButton sessionId={id} attendeeId={a.id} arrived={!!a.checked_in_at} />
+                  ) : (
+                    a.checked_in_at && <span className="text-green-700 dark:text-green-400" title={m.session.arrived}>✓</span>
+                  )}
+                </span>
               </li>
             ))}
           </ol>
@@ -117,4 +186,9 @@ export default async function SessionPage({ params }: PageProps<"/sessions/[id]"
       )}
     </Page>
   );
+}
+
+/** Request time (this page is dynamic). */
+function nowMs() {
+  return Date.now();
 }
