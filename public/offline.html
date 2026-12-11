@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#b91c1c">
+<title>Bilheteira</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --fg: #171717; --muted: #6b7280; --card: #f5f5f5; --accent: #b91c1c; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0b0b0c; --fg: #ededed; --muted: #9ca3af; --card: #17171a; --accent: #ef4444; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+  main { max-width: 32rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
+  p { margin: 0 0 1rem; color: var(--muted); }
+  button { font: inherit; border: 0; border-radius: .4rem; padding: .45rem .9rem; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+  section { margin-top: 1.5rem; }
+  h2 { font-size: 1.1rem; margin: 0; }
+  .when { color: var(--muted); font-size: .9rem; margin: .15rem 0 .6rem; }
+  .ticket { background: #fff; color: #000; border-radius: .5rem; padding: .5rem; margin-bottom: .75rem; }
+  .ticket img { display: block; width: 100%; height: auto; }
+  .seat { font-size: .85rem; font-weight: 600; margin-bottom: .25rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title"></h1>
+  <p id="text"></p>
+  <button id="retry" type="button"></button>
+  <div id="list"></div>
+</main>
+<script>
+(async function () {
+  var en = /(?:^|; )locale=en/.test(document.cookie);
+  var t = en
+    ? { title: "No connection", saved: "Your tickets saved on this device:", none: "There are no tickets saved on this device.", retry: "Try again", seat: "Seat" }
+    : { title: "Sem ligação", saved: "Os teus bilhetes guardados neste dispositivo:", none: "Não há bilhetes guardados neste dispositivo.", retry: "Tentar outra vez", seat: "Lugar" };
+  document.documentElement.lang = en ? "en" : "pt-PT";
+  document.getElementById("title").textContent = t.title;
+  var retry = document.getElementById("retry");
+  retry.textContent = t.retry;
+  retry.onclick = function () { location.reload(); };
+  var text = document.getElementById("text");
+  text.textContent = t.none;
+  if (!("caches" in window)) return;
+
+  var cache = await caches.open("bilheteira-tickets");
+  var res = await cache.match("/offline/index.json");
+  var all = res ? await res.json() : [];
+  var now = Date.now();
+  var live = all.filter(function (x) {
+    var end = x.endsAt ? Date.parse(x.endsAt) : Date.parse(x.startsAt) + 3 * 3600e3;
+    return end > now;
+  });
+  if (!live.length) return;
+  text.textContent = t.saved;
+
+  var bySession = {};
+  live.forEach(function (x) { (bySession[x.sessionId] = bySession[x.sessionId] || []).push(x); });
+  var sessions = Object.keys(bySession).map(function (k) { return bySession[k]; });
+  sessions.sort(function (a, b) { return Date.parse(a[0].startsAt) - Date.parse(b[0].startsAt); });
+  var fmt = new Intl.DateTimeFormat(en ? "en-GB" : "pt-PT", { timeZone: "Europe/Lisbon", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  var list = document.getElementById("list");
+  for (var i = 0; i < sessions.length; i++) {
+    var s = sessions[i], first = s[0];
+    var sec = document.createElement("section");
+    var h = document.createElement("h2");
+    h.textContent = first.film;
+    var when = document.createElement("div");
+    when.className = "when";
+    when.textContent = fmt.format(new Date(first.startsAt)) + " · " + first.cinema + (first.room ? " · " + first.room : "");
+    sec.appendChild(h);
+    sec.appendChild(when);
+    for (var j = 0; j < s.length; j++) {
+      var img = await cache.match("/offline/t/" + s[j].ticketId);
+      if (!img) continue;
+      var box = document.createElement("div");
+      box.className = "ticket";
+      var label = document.createElement("div");
+      label.className = "seat";
+      label.textContent = t.seat + " " + s[j].seat;
+      var el = document.createElement("img");
+      el.alt = s[j].seat;
+      el.src = URL.createObjectURL(await img.blob());
+      box.appendChild(label);
+      box.appendChild(el);
+      sec.appendChild(box);
+    }
+    list.appendChild(sec);
+  }
+  // Keep the screen on while the tickets are shown, where the browser allows it.
+  try { if (navigator.wakeLock) await navigator.wakeLock.request("screen"); } catch (e) {}
+})();
+</script>
+</body>
+</html>

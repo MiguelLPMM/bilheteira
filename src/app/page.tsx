@@ -5,6 +5,7 @@ import { getLocale, getMessages } from "@/i18n/server";
 import { fmt } from "@/i18n/messages";
 import { getCurrentUser } from "@/lib/auth";
 import { NoProfile } from "@/components/no-profile";
+import { InstallHint } from "@/components/pwa";
 import { formatSessionTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
@@ -93,6 +94,7 @@ export default async function Home() {
           <Link href="/sessions/new" className={cls.button}>{m.session.newButton}</Link>
         )}
       </div>
+      <InstallHint />
       {cards.length === 0 && <p className="text-muted">{m.home.sessionsSoon}</p>}
       {mine.length > 0 && (
         <section className="space-y-2">

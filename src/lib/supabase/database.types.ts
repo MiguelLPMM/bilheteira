@@ -1195,7 +1195,13 @@ export type Database = {
       }
     }
     Enums: {
-      access_action: "view" | "download_png" | "download_pdf" | "copy" | "share"
+      access_action:
+        | "view"
+        | "download_png"
+        | "download_pdf"
+        | "copy"
+        | "share"
+        | "offline"
       file_origin: "upload" | "gmail"
       group_permission: "nobody" | "admins" | "members"
       match_status: "matched" | "ambiguous" | "unmatched" | "guest"
@@ -1333,7 +1339,14 @@ export const Constants = {
   },
   public: {
     Enums: {
-      access_action: ["view", "download_png", "download_pdf", "copy", "share"],
+      access_action: [
+        "view",
+        "download_png",
+        "download_pdf",
+        "copy",
+        "share",
+        "offline",
+      ],
       file_origin: ["upload", "gmail"],
       group_permission: ["nobody", "admins", "members"],
       match_status: ["matched", "ambiguous", "unmatched", "guest"],

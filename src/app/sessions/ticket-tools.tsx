@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cls } from "@/components/ui";
 import { useI18n } from "@/i18n/client";
 import { fmt, type Messages } from "@/i18n/messages";
@@ -306,10 +306,37 @@ function TicketActions({ sessionId, film, tickets }: { sessionId: string; film: 
   );
 }
 
+/** Keeps the screen on while mounted (taken again when the page comes back into view). */
+function useWakeLock() {
+  useEffect(() => {
+    if (!("wakeLock" in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let done = false;
+    const take = () => {
+      if (done || document.visibilityState !== "visible") return;
+      navigator.wakeLock.request("screen").then(
+        (l) => {
+          if (done) l.release().catch(() => {});
+          else lock = l;
+        },
+        () => {},
+      );
+    };
+    take();
+    document.addEventListener("visibilitychange", take);
+    return () => {
+      done = true;
+      document.removeEventListener("visibilitychange", take);
+      lock?.release().catch(() => {});
+    };
+  }, []);
+}
+
 /** Full-screen tickets on white (bright, so the codes scan at the door); several stack. */
 function TicketViewer({ images, title, onClose }: { images: { url: string; label: string }[]; title: string; onClose: () => void }) {
   const { m } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
+  useWakeLock();
   return (
     <dialog
       ref={(el) => {

@@ -18,7 +18,9 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 3     | Login, profile, language and theme                | done        |
 | 4     | Admin: people, groups, upload, list, assignments, removal requests | done |
 | 5     | User: sessions, countdown, tickets, swaps, check-in | done |
-| 6+    | Timeline, PWA, push, calendar, posters, Gmail import |          |
+| 6     | Timeline: auto-open, hiding at 08:00, cleanup      |             |
+| 7     | PWA: install, offline tickets, screen kept on      | done        |
+| 8+    | Push, calendar, posters, Gmail import              |             |
 
 ## Getting started
 
@@ -238,6 +240,15 @@ session page sees ✓ per person and "x de y já entraram"; hosts can also mark 
 
 **Uploading tickets** happens in the browser: the PDFs are read and each seat is cut into its
 own PDF and PNG there, then uploaded with the user's login (storage rules allow hosts only).
+
+**App (PWA)**: `src/app/manifest.ts` + icons in `public/icons` make it installable (the home
+page shows an "Instalar" button where the browser offers one, and Safari instructions on
+iPhone). `public/sw.js` only handles page loads: with no network it shows `public/offline.html`.
+On every app load, `PwaClient` (root layout) saves my own tickets for sessions that haven't
+ended into Cache Storage (`bilheteira-tickets`), through the `offlineTickets` action: only new
+or replaced tickets are downloaded and logged (`access_log` action `offline`), ended or lost
+ones are dropped, and the cache is wiped when nobody is logged in. The offline page lists
+those tickets on white. The ticket viewer and the offline page keep the screen on (Wake Lock).
 
 **Storage** (private buckets): `originals/<session_id>/<file_id>.pdf` and
 `tickets/<session_id>/<ticket_id>.pdf|png`, read through short-lived signed URLs.

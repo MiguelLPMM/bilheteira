@@ -14,6 +14,12 @@ const pt = {
     themeDark: "Modo escuro",
     themeLight: "Modo claro",
   },
+  pwa: {
+    install: "Instalar",
+    installHelp: "Instala a Bilheteira para abrir os bilhetes mais depressa, mesmo sem rede.",
+    iosHelp: "Para instalar a app: no Safari, toca em Partilhar e depois em «Adicionar ao ecrã principal».",
+    dismiss: "Agora não",
+  },
   home: {
     welcome: "Olá, {name}!",
     sessionsSoon: "As tuas sessões vão aparecer aqui.",
@@ -391,6 +397,12 @@ const en: Messages = {
     language: "Language",
     themeDark: "Dark mode",
     themeLight: "Light mode",
+  },
+  pwa: {
+    install: "Install",
+    installHelp: "Install Bilheteira to open your tickets faster, even without signal.",
+    iosHelp: "To install the app: in Safari, tap Share and then \"Add to Home Screen\".",
+    dismiss: "Not now",
   },
   home: {
     welcome: "Hi, {name}!",
