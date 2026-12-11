@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkInOpen, formatCountdown, isUrgent, sessionPhase } from "./timeline";
+import { checkInOpen, formatCountdown, hiddenFrom, isUrgent, sessionPhase } from "./timeline";
 
 const MIN = 60_000;
 const start = Date.parse("2026-12-16T20:10:00Z");
@@ -39,5 +39,26 @@ describe("checkInOpen", () => {
     expect(checkInOpen(start, end, start - 15 * MIN)).toBe(true);
     expect(checkInOpen(start, end, end - 1)).toBe(true);
     expect(checkInOpen(start, end, end)).toBe(false);
+  });
+});
+
+describe("hiddenFrom", () => {
+  const at = (iso: string) => Date.parse(iso);
+  it("hides at 08:00 Lisbon the morning after an evening session (winter, UTC+0)", () => {
+    expect(hiddenFrom(at("2026-12-18T21:00:00Z"), at("2026-12-18T23:40:00Z"))).toBe(at("2026-12-19T08:00:00Z"));
+  });
+  it("hides the same morning when the session ends after midnight", () => {
+    expect(hiddenFrom(at("2026-12-18T23:50:00Z"), at("2026-12-19T02:40:00Z"))).toBe(at("2026-12-19T08:00:00Z"));
+  });
+  it("uses Lisbon summer time (UTC+1)", () => {
+    expect(hiddenFrom(at("2026-07-17T19:00:00Z"), at("2026-07-17T21:30:00Z"))).toBe(at("2026-07-18T07:00:00Z"));
+    // Ends 00:30 Lisbon (23:30 UTC the day before) → 08:00 Lisbon that morning.
+    expect(hiddenFrom(at("2026-07-17T21:00:00Z"), at("2026-07-17T23:30:00Z"))).toBe(at("2026-07-18T07:00:00Z"));
+  });
+  it("assumes 3 hours when there is no end", () => {
+    expect(hiddenFrom(at("2026-12-18T15:00:00Z"), null)).toBe(at("2026-12-19T08:00:00Z"));
+  });
+  it("a morning session hides the next morning", () => {
+    expect(hiddenFrom(at("2026-12-18T10:00:00Z"), at("2026-12-18T12:00:00Z"))).toBe(at("2026-12-19T08:00:00Z"));
   });
 });

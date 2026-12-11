@@ -63,6 +63,7 @@ export function SeatPicker({
   columns,
   rows,
   canSwap,
+  autoOpen = false,
 }: {
   sessionId: string;
   film: string;
@@ -70,6 +71,8 @@ export function SeatPicker({
   rows: { row: string; cells: (SeatCell | null)[] }[];
   /** I'm on the list with a seat (I may propose swaps). */
   canSwap: boolean;
+  /** Open my tickets in the viewer right away (opening the app just before the session). */
+  autoOpen?: boolean;
 }) {
   const { m } = useI18n();
   const all = rows.flatMap((r) => r.cells.filter((c): c is SeatCell => !!c));
@@ -170,7 +173,13 @@ export function SeatPicker({
                 <span className="text-2xl font-bold">{selectionLabel(selected)}</span>
               </p>
               {selected.every((c) => c.openable) && (
-                <TicketActions key={`actions-${selected.map((c) => c.id).join()}`} sessionId={sessionId} film={film} tickets={selected} />
+                <TicketActions
+                  key={`actions-${selected.map((c) => c.id).join()}`}
+                  sessionId={sessionId}
+                  film={film}
+                  tickets={selected}
+                  autoView={autoOpen && selected.every((c) => c.mine && c.hasPng)}
+                />
               )}
               {selected.length === 1 && swappable(selected[0]) && (
                 <SwapPropose
@@ -189,7 +198,7 @@ export function SeatPicker({
 }
 
 /** Actions for the selected tickets: one ticket, or several (merged PDF, presets). */
-function TicketActions({ sessionId, film, tickets }: { sessionId: string; film: string; tickets: SeatCell[] }) {
+function TicketActions({ sessionId, film, tickets, autoView = false }: { sessionId: string; film: string; tickets: SeatCell[]; autoView?: boolean }) {
   const { m } = useI18n();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ error?: string; info?: string }>({});
@@ -234,6 +243,21 @@ function TicketActions({ sessionId, film, tickets }: { sessionId: string; film: 
     }
   };
 
+  const view = () =>
+    run(async () => {
+      const urls = await links(sessionId, ids, "png", "view");
+      setViewer(tickets.map((t, i) => ({ url: urls[i], label: `${t.row}${t.seat}` })));
+    });
+  const autoViewed = useRef(false);
+  useEffect(() => {
+    if (!autoView || autoViewed.current) return;
+    autoViewed.current = true;
+    // Drop ?ticket=1 so a reload doesn't open it again.
+    window.history.replaceState(null, "", window.location.pathname);
+    view();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+  }, [autoView]);
+
   const presets: [GroupMode, string][] = [
     ["row", m.tickets.presetRow],
     ["split", m.tickets.presetRun],
@@ -244,10 +268,7 @@ function TicketActions({ sessionId, film, tickets }: { sessionId: string; film: 
     <div className="space-y-2">
       <div className="flex flex-wrap gap-1">
         <button type="button" className={small} disabled={busy || noPng}
-          onClick={() => run(async () => {
-            const urls = await links(sessionId, ids, "png", "view");
-            setViewer(tickets.map((t, i) => ({ url: urls[i], label: `${t.row}${t.seat}` })));
-          })}>
+          onClick={view}>
           {m.tickets.view}
         </button>
         <button type="button" className={small} disabled={busy || noPdf}

@@ -14,6 +14,12 @@ const pt = {
     themeDark: "Modo escuro",
     themeLight: "Modo claro",
   },
+  history: {
+    link: "Sessões anteriores",
+    title: "Sessões anteriores",
+    empty: "Ainda não há sessões anteriores.",
+    filesDeleted: "Os bilhetes desta sessão já foram apagados (7 dias depois).",
+  },
   pwa: {
     install: "Instalar",
     installHelp: "Instala a Bilheteira para abrir os bilhetes mais depressa, mesmo sem rede.",
@@ -397,6 +403,12 @@ const en: Messages = {
     language: "Language",
     themeDark: "Dark mode",
     themeLight: "Light mode",
+  },
+  history: {
+    link: "Past sessions",
+    title: "Past sessions",
+    empty: "No past sessions yet.",
+    filesDeleted: "The tickets of this session have been deleted (after 7 days).",
   },
   pwa: {
     install: "Install",

@@ -18,7 +18,7 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 3     | Login, profile, language and theme                | done        |
 | 4     | Admin: people, groups, upload, list, assignments, removal requests | done |
 | 5     | User: sessions, countdown, tickets, swaps, check-in | done |
-| 6     | Timeline: auto-open, hiding at 08:00, cleanup      |             |
+| 6     | Timeline: auto-open, hiding at 08:00, history, cleanup | done    |
 | 7     | PWA: install, offline tickets, screen kept on      | done        |
 | 8+    | Push, calendar, posters, Gmail import              |             |
 
@@ -241,6 +241,12 @@ session page sees ✓ per person and "x de y já entraram"; hosts can also mark 
 **Uploading tickets** happens in the browser: the PDFs are read and each seat is cut into its
 own PDF and PNG there, then uploaded with the user's login (storage rules allow hosts only).
 
+**Time** (`src/lib/timeline.ts`, Europe/Lisbon): a session leaves the home page at 08:00 the
+morning after it ends (`hiddenFrom`) and moves to `/history`. Opening the app from 15 minutes
+before the start until the end jumps to my ticket (`AutoOpen` → `/sessions/[id]?ticket=1`,
+which opens the viewer), once per app launch. After the cleanup the session page says the
+tickets were deleted.
+
 **App (PWA)**: `src/app/manifest.ts` + icons in `public/icons` make it installable (the home
 page shows an "Instalar" button where the browser offers one, and Safari instructions on
 iPhone). `public/sw.js` only handles page loads: with no network it shows `public/offline.html`.
@@ -260,3 +266,6 @@ those tickets on white. The ticket viewer and the offline page keep the screen o
 - **Keep-alive:** `vercel.json` schedules `GET /api/keep-alive` daily (06:00 UTC). It
   queries Supabase so the free project is never paused for inactivity. It needs
   `CRON_SECRET`, which Vercel sends as a Bearer token.
+- **File cleanup:** `GET /api/cleanup` runs daily (04:30 UTC, same secret). It deletes the
+  ticket and original PDFs of sessions that started more than 7 days ago, unless the session
+  has "keep files" on (`src/lib/cleanup.ts`). The session, list and seats stay as history.

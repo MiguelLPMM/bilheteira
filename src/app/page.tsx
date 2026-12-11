@@ -6,6 +6,8 @@ import { fmt } from "@/i18n/messages";
 import { getCurrentUser } from "@/lib/auth";
 import { NoProfile } from "@/components/no-profile";
 import { InstallHint } from "@/components/pwa";
+import { AutoOpen } from "@/components/auto-open";
+import { autoOpenWindow, hiddenFrom } from "@/lib/timeline";
 import { formatSessionTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
@@ -34,7 +36,8 @@ export default async function Home() {
   }
 
   const supabase = await createClient();
-  const since = hoursAgo(24);
+  // Sessions stay until 08:00 the morning after they end; 30 h back covers any of those.
+  const since = hoursAgo(30);
   const [locale, { data: sessions }, { data: canCreate }, { data: mineIds }] = await Promise.all([
     getLocale(),
     supabase
@@ -46,7 +49,8 @@ export default async function Home() {
     supabase.rpc("my_session_groups"),
     supabase.rpc("my_sessions"),
   ]);
-  const list = sessions ?? [];
+  const now = nowMs();
+  const list = (sessions ?? []).filter((s) => now < hiddenFrom(Date.parse(s.starts_at), s.ends_at ? Date.parse(s.ends_at) : null));
   const [hosting, { data: seats }] = await Promise.all([
     Promise.all(list.map(async (s) => (await supabase.rpc("is_host", { p_session_id: s.id })).data === true)),
     supabase.rpc("my_seats", { p_session_ids: list.map((s) => s.id) }),
@@ -56,6 +60,8 @@ export default async function Home() {
   const cards = list.map((s, i) => ({ ...s, host: hosting[i], seats: seatsOf(s.id) }));
   const mine = cards.filter((c) => onList.has(c.id));
   const others = cards.filter((c) => !onList.has(c.id));
+  // About to start (or running) and I have a seat: opening the app goes straight to the ticket.
+  const jump = mine.find((c) => c.seats.length && autoOpenWindow(Date.parse(c.starts_at), c.ends_at ? Date.parse(c.ends_at) : null, now));
 
   const card = (c: (typeof cards)[number]) => (
     <li key={c.id} className="relative rounded-lg border border-border bg-card p-4 transition-colors hover:border-accent">
@@ -94,6 +100,7 @@ export default async function Home() {
           <Link href="/sessions/new" className={cls.button}>{m.session.newButton}</Link>
         )}
       </div>
+      {jump && <AutoOpen sessionId={jump.id} />}
       <InstallHint />
       {cards.length === 0 && <p className="text-muted">{m.home.sessionsSoon}</p>}
       {mine.length > 0 && (
@@ -108,8 +115,15 @@ export default async function Home() {
           <ul className="space-y-3">{others.map(card)}</ul>
         </section>
       )}
+      <p className="text-sm">
+        <Link href="/history" className="text-muted hover:underline">{m.history.link} →</Link>
+      </p>
     </main>
   );
+}
+
+function nowMs() {
+  return Date.now();
 }
 
 /** ISO time some hours ago (request time; pages here are dynamic). */

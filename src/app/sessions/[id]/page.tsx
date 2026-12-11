@@ -8,19 +8,19 @@ import { getCurrentUser } from "@/lib/auth";
 import { displayNames } from "@/lib/display-names";
 import { formatSessionTime } from "@/lib/format";
 import { seatGrid } from "@/lib/seat-grid";
-import { checkInOpen } from "@/lib/timeline";
+import { autoOpenWindow, checkInOpen } from "@/lib/timeline";
 import { createClient } from "@/lib/supabase/server";
 import { NOS_FILMS_URL } from "../nos-url";
 import { CheckInButton, SwapRequestItem } from "../session-people";
 import { type SeatCell, SeatPicker } from "../ticket-tools";
 
-export default async function SessionPage({ params }: PageProps<"/sessions/[id]">) {
-  const { id } = await params;
+export default async function SessionPage({ params, searchParams }: PageProps<"/sessions/[id]">) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const [m, locale, user] = await Promise.all([getMessages(), getLocale(), getCurrentUser()]);
   const supabase = await createClient();
   const { data: s } = await supabase
     .from("sessions")
-    .select("id, film_title, film_format, cinema, room, starts_at, ends_at, nos_url")
+    .select("id, film_title, film_format, cinema, room, starts_at, ends_at, nos_url, files_deleted_at")
     .eq("id", id)
     .maybeSingle();
 
@@ -112,7 +112,10 @@ export default async function SessionPage({ params }: PageProps<"/sessions/[id]"
       },
     };
   });
-  const showCheckIn = !!myAttendee && checkInOpen(Date.parse(s.starts_at), s.ends_at ? Date.parse(s.ends_at) : null, nowMs());
+  const startMs = Date.parse(s.starts_at), endMs = s.ends_at ? Date.parse(s.ends_at) : null;
+  const showCheckIn = !!myAttendee && checkInOpen(startMs, endMs, nowMs());
+  // Arrived here from the home page right before the session: show my ticket at once.
+  const autoOpen = query.ticket === "1" && autoOpenWindow(startMs, endMs, nowMs());
   const arrivedCount = attendees.filter((a) => a.checked_in_at).length;
 
   return (
@@ -147,6 +150,7 @@ export default async function SessionPage({ params }: PageProps<"/sessions/[id]"
         </Section>
       )}
 
+      {s.files_deleted_at && <p className={cls.muted}>{m.history.filesDeleted}</p>}
       {cells.size > 0 && (
         <Section title={`${m.session.seatsTitle} (${cells.size})`}>
           <SeatPicker
@@ -155,6 +159,7 @@ export default async function SessionPage({ params }: PageProps<"/sessions/[id]"
             columns={grid.columns}
             rows={grid.rows.map((r) => ({ row: r.row, cells: r.cells.map((c) => (c ? cells.get(c.id)! : null)) }))}
             canSwap={mySeats.length > 0}
+            autoOpen={autoOpen}
           />
         </Section>
       )}
