@@ -1013,6 +1013,18 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      my_seats: {
+        Args: { p_session_ids: string[] }
+        Returns: {
+          pdf_path: string
+          png_path: string
+          seat_number: number
+          seat_row: string
+          session_id: string
+          ticket_id: string
+          ticket_type: string
+        }[]
+      }
       my_session_groups: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1034,6 +1046,7 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      my_sessions: { Args: Record<PropertyKey, never>; Returns: string[] }
       profile_has_login: { Args: { p_profile_id: string }; Returns: boolean }
       request_removal: { Args: { p_id: string; p_kind: string }; Returns: Json }
       review_email: {

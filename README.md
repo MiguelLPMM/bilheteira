@@ -17,7 +17,7 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 2     | Database schema, permissions, storage             | done        |
 | 3     | Login, profile, language and theme                | done        |
 | 4     | Admin: people, groups, upload, list, assignments, removal requests | done |
-| 5     | User: sessions, countdown, tickets                |             |
+| 5     | User: sessions, countdown, tickets                | in progress (home cards and session page done) |
 | 6+    | Timeline, PWA, push, calendar, posters, Gmail import |          |
 
 ## Getting started
@@ -201,6 +201,17 @@ into a real profile (`make_profile_real`) or merge it into an existing one (`mer
 **Hosts** are the creator and the people added as hosts (plus site admins). A group admin who
 is put on a session's list becomes a host once, if the group's `admins_auto_host` setting is on
 (Advanced, default on); removing them sticks.
+
+**Home and session page**: the home page shows session cards (yours first, then others in
+your groups) with your seats and a live countdown (`src/lib/timeline.ts`: red in the last
+15 min, then "Anúncios", "A começar", "A decorrer"). A card opens `/sessions/[id]`; hosts also
+get "Gerir". The session page shows the details, your seat and ticket image, the seat grid
+(`src/lib/seat-grid.ts`: rows stacked, seat numbers aligned in columns, numbers missing
+in every row collapsed into one gap) and the list, each only as far
+as the session's visibility allows. People are shown by their main nickname, or the name as
+written in the list (`src/lib/display-names.ts`). `my_seats` / `my_sessions` give your own
+seats even when the session hides the list from attendees. Someone who can't see a session
+gets "Não estás nesta sessão" (logged-out visitors are sent to log in first).
 
 **Uploading tickets** happens in the browser: the PDFs are read and each seat is cut into its
 own PDF and PNG there, then uploaded with the user's login (storage rules allow hosts only).

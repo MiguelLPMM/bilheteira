@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Countdown } from "@/components/countdown";
 import { cls } from "@/components/ui";
 import { getLocale, getMessages } from "@/i18n/server";
 import { fmt } from "@/i18n/messages";
@@ -31,49 +32,79 @@ export default async function Home() {
     );
   }
 
-  // Temporary list (phase 4b); phase 5 turns this into session cards with countdowns.
   const supabase = await createClient();
   const since = hoursAgo(24);
-  const [locale, { data: sessions }, { data: canCreate }] = await Promise.all([
+  const [locale, { data: sessions }, { data: canCreate }, { data: mineIds }] = await Promise.all([
     getLocale(),
     supabase
       .from("sessions")
-      .select("id, film_title, cinema, starts_at, ends_at")
+      .select("id, film_title, film_format, cinema, room, starts_at, ends_at")
       .gte("starts_at", since)
       .order("starts_at")
       .limit(50),
     supabase.rpc("my_session_groups"),
+    supabase.rpc("my_sessions"),
   ]);
-  const hosting = await Promise.all(
-    (sessions ?? []).map(async (s) => (await supabase.rpc("is_host", { p_session_id: s.id })).data === true),
+  const list = sessions ?? [];
+  const [hosting, { data: seats }] = await Promise.all([
+    Promise.all(list.map(async (s) => (await supabase.rpc("is_host", { p_session_id: s.id })).data === true)),
+    supabase.rpc("my_seats", { p_session_ids: list.map((s) => s.id) }),
+  ]);
+  const onList = new Set(mineIds ?? []);
+  const seatsOf = (id: string) => (seats ?? []).filter((t) => t.session_id === id).map((t) => `${t.seat_row}${t.seat_number}`);
+  const cards = list.map((s, i) => ({ ...s, host: hosting[i], seats: seatsOf(s.id) }));
+  const mine = cards.filter((c) => onList.has(c.id));
+  const others = cards.filter((c) => !onList.has(c.id));
+
+  const card = (c: (typeof cards)[number]) => (
+    <li key={c.id} className="relative rounded-lg border border-border bg-card p-4 transition-colors hover:border-accent">
+      {/* The whole card opens the session; "Gerir" sits above the link. */}
+      <Link href={`/sessions/${c.id}`} className="absolute inset-0 rounded-lg" aria-label={c.film_title} />
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
+          <p className="font-semibold">{c.film_title}</p>
+          {c.film_format && <p className="text-xs text-muted">{c.film_format}</p>}
+          <p className={cls.muted}>{c.cinema}{c.room ? ` · ${c.room}` : ""}</p>
+          <p className="text-sm">{formatSessionTime(new Date(c.starts_at), c.ends_at ? new Date(c.ends_at) : null, locale)}</p>
+        </div>
+        {c.seats.length > 0 && (
+          <div className="shrink-0 text-right">
+            <p className="text-xs text-muted">{c.seats.length > 1 ? m.session.yourSeats : m.session.yourSeat}</p>
+            <p className="text-xl font-bold">{c.seats.join(" · ")}</p>
+          </div>
+        )}
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <Countdown startsAt={c.starts_at} endsAt={c.ends_at} className="text-sm" />
+        {c.host && (
+          <Link href={`/sessions/${c.id}/manage`} className={`${cls.ghost} relative z-10 border border-border bg-background`}>
+            {m.session.manage}
+          </Link>
+        )}
+      </div>
+    </li>
   );
 
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-4 px-4 py-8">
+    <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">{fmt(m.home.welcome, { name: user.profile.firstName })}</h1>
         {((canCreate ?? []).length > 0 || user.isSiteAdmin) && (
           <Link href="/sessions/new" className={cls.button}>{m.session.newButton}</Link>
         )}
       </div>
-      {(sessions ?? []).length === 0 ? (
-        <p className="text-muted">{m.home.sessionsSoon}</p>
-      ) : (
-        <ul className="divide-y divide-border rounded-lg border border-border">
-          {(sessions ?? []).map((s, i) => (
-            <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-              <span className="font-medium">{s.film_title}</span>
-              <span className={cls.muted}>
-                {formatSessionTime(new Date(s.starts_at), s.ends_at ? new Date(s.ends_at) : null, locale)}
-              </span>
-              {hosting[i] && (
-                <Link href={`/sessions/${s.id}/manage`} className={`${cls.ghost} ml-auto border border-border`}>
-                  {m.session.manage}
-                </Link>
-              )}
-            </li>
-          ))}
-        </ul>
+      {cards.length === 0 && <p className="text-muted">{m.home.sessionsSoon}</p>}
+      {mine.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="font-semibold">{m.session.mySessions}</h2>
+          <ul className="space-y-3">{mine.map(card)}</ul>
+        </section>
+      )}
+      {others.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="font-semibold">{mine.length ? m.session.otherSessions : m.session.sessions}</h2>
+          <ul className="space-y-3">{others.map(card)}</ul>
+        </section>
       )}
     </main>
   );

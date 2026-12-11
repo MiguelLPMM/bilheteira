@@ -784,3 +784,14 @@ describe("removal requests", () => {
     expect(await count(second.from("removed_logins").select("user_id"))).toBe(0);
   });
 });
+
+describe("my seats", () => {
+  it("each person gets only their own seats and sessions", async () => {
+    const bea = ok(await as.bea.rpc("my_seats", { p_session_ids: [sessionId] }));
+    expect(bea.map((t) => `${t.seat_row}${t.seat_number}`)).toEqual(["H1"]);
+    expect(ok(await as.bea.rpc("my_sessions"))).toContain(sessionId);
+    expect(ok(await as.carl.rpc("my_seats", { p_session_ids: [sessionId] }))).toEqual([]);
+    expect(ok(await as.carl.rpc("my_sessions"))).not.toContain(sessionId);
+    expect((await anon.rpc("my_seats", { p_session_ids: [sessionId] })).error).not.toBeNull();
+  });
+});
