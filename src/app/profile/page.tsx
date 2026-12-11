@@ -2,10 +2,11 @@ import { redirect } from "next/navigation";
 import { getMessages } from "@/i18n/server";
 import { fmt } from "@/i18n/messages";
 import { getCurrentUser } from "@/lib/auth";
+import { NoProfile } from "@/components/no-profile";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { CreateGroupForm, ReviewEmail, SharingPicker } from "../admin/admin-forms";
-import { AddEmail, AddSimple, PasswordForm } from "./profile-forms";
+import { AddEmail, AddSimple, CancelRemoval, PasswordForm, RemoveItem } from "./profile-forms";
 
 export default async function ProfilePage() {
   const user = await getCurrentUser();
@@ -15,10 +16,7 @@ export default async function ProfilePage() {
   if (!user.profile) {
     return (
       <main className="mx-auto w-full max-w-xl px-4 py-10">
-        <div className="space-y-2 rounded-lg border border-border bg-card p-5">
-          <h1 className="text-lg font-semibold">{m.home.noProfileTitle}</h1>
-          <p className="text-sm text-muted">{fmt(m.home.noProfileText, { email: user.email ?? "" })}</p>
-        </div>
+        <NoProfile user={user} />
         <Section title={m.profile.password} help={fmt(m.profile.passwordHelp, { email: user.email ?? "" })}>
           <PasswordForm />
         </Section>
@@ -28,7 +26,7 @@ export default async function ProfilePage() {
 
   const supabase = await createClient();
   const id = user.profile.id;
-  const [emails, phones, nicknames, groups] = await Promise.all([
+  const [emails, phones, nicknames, groups, removals] = await Promise.all([
     supabase.from("profile_emails").select("id, email, verified, pending, shared_with, adder:profiles!profile_emails_added_by_fkey(first_name, last_name)").eq("profile_id", id).order("created_at"),
     supabase.from("profile_phones").select("id, phone, shared_with").eq("profile_id", id).order("created_at"),
     supabase
@@ -37,9 +35,43 @@ export default async function ProfilePage() {
       .eq("profile_id", id)
       .order("created_at"),
     supabase.from("group_members").select("role, group:groups(id, name)").eq("profile_id", id),
+    // My removal requests: open ones, and recent closed ones (to say if a group refused).
+    supabase
+      .from("removal_requests")
+      .select("id, item_id, remove_item, status, removal_request_groups(group_id, status)")
+      .eq("profile_id", id)
+      .or(`status.eq.open,closed_at.gte.${daysAgo(30)}`)
+      .order("created_at", { ascending: false }),
   ]);
 
   const myGroups = (groups.data ?? []).flatMap((g) => (g.group ? [{ id: g.group.id, name: g.group.name }] : []));
+  const groupNames = (ids: string[]) =>
+    ids.map((g) => myGroups.find((x) => x.id === g)?.name ?? m.profile.otherGroup).join(", ");
+
+  // Per item: the open request (groups still to decide) or the last closed one's refusals.
+  const open = new Map<string, { id: string; removeItem: boolean; waiting: string[] }>();
+  const refused = new Map<string, string[]>();
+  for (const r of removals.data ?? []) {
+    const by = (st: string) => r.removal_request_groups.filter((g) => g.status === st).map((g) => g.group_id);
+    if (r.status === "open") open.set(r.item_id, { id: r.id, removeItem: r.remove_item, waiting: by("pending") });
+    else if (r.status === "closed" && !refused.has(r.item_id)) refused.set(r.item_id, r.remove_item ? by("rejected") : []);
+  }
+  const removal = (kind: "email" | "phone" | "nickname", itemId: string, value: string) => {
+    const req = open.get(itemId);
+    const no = refused.get(itemId) ?? [];
+    return {
+      action: req?.removeItem ? undefined : <RemoveItem kind={kind} id={itemId} value={value} />,
+      status: req ? (
+        <p className="flex flex-wrap items-center gap-1 text-xs text-amber-700 dark:text-amber-300">
+          {fmt(req.removeItem ? m.profile.removalPending : m.profile.unsharePending, { groups: groupNames(req.waiting) })}
+          <CancelRemoval requestId={req.id} />
+        </p>
+      ) : no.length ? (
+        <p className="text-xs text-muted">{fmt(m.profile.removalRefused, { groups: groupNames(no) })}</p>
+      ) : null,
+      waiting: req?.waiting ?? [],
+    };
+  };
 
   return (
     <main className="mx-auto w-full max-w-xl space-y-8 px-4 py-8">
@@ -74,17 +106,32 @@ export default async function ProfilePage() {
         </Section>
       )}
 
-      <p className="text-sm text-muted">{m.profile.contactsSharingHelp}</p>
+      <div className="space-y-1 text-sm text-muted">
+        <p>{m.profile.contactsSharingHelp}</p>
+        <p>{m.profile.removalHelp}</p>
+      </div>
 
       <Section title={m.profile.emails} help={m.profile.emailsHelp}>
         <List
           empty={m.profile.none}
-          items={(emails.data ?? []).filter((e) => !e.pending).map((e) => ({
-            key: e.id,
-            label: e.email,
-            note: e.verified ? m.profile.verified : m.profile.notVerified,
-            extra: <SharingPicker profileId={id} kind="email" id={e.id} groups={myGroups} shared={e.shared_with} />,
-          }))}
+          items={(emails.data ?? []).filter((e) => !e.pending).map((e) => {
+            const r = removal("email", e.id, e.email);
+            return {
+              key: e.id,
+              label: e.email,
+              note: e.verified ? m.profile.verified : m.profile.notVerified,
+              action: r.action,
+              extra: (
+                <>
+                  <SharingPicker
+                    key={`${e.shared_with.join()}|${r.waiting.join()}`}
+                    profileId={id} kind="email" id={e.id} groups={myGroups} shared={e.shared_with} pending={r.waiting}
+                  />
+                  {r.status}
+                </>
+              ),
+            };
+          })}
         />
         <AddEmail />
       </Section>
@@ -92,11 +139,23 @@ export default async function ProfilePage() {
       <Section title={m.profile.phones} help={m.profile.phonesHelp}>
         <List
           empty={m.profile.none}
-          items={(phones.data ?? []).map((p) => ({
-            key: p.id,
-            label: p.phone,
-            extra: <SharingPicker profileId={id} kind="phone" id={p.id} groups={myGroups} shared={p.shared_with} />,
-          }))}
+          items={(phones.data ?? []).map((p) => {
+            const r = removal("phone", p.id, p.phone);
+            return {
+              key: p.id,
+              label: p.phone,
+              action: r.action,
+              extra: (
+                <>
+                  <SharingPicker
+                    key={`${p.shared_with.join()}|${r.waiting.join()}`}
+                    profileId={id} kind="phone" id={p.id} groups={myGroups} shared={p.shared_with} pending={r.waiting}
+                  />
+                  {r.status}
+                </>
+              ),
+            };
+          })}
         />
         <AddSimple kind="phone" />
       </Section>
@@ -104,16 +163,19 @@ export default async function ProfilePage() {
       <Section title={m.profile.nicknames} help={m.profile.nicknamesHelp}>
         <List
           empty={m.profile.none}
-          items={(nicknames.data ?? []).map((n) => ({
-            key: n.id,
-            label: n.nickname,
-            note: n.group ? fmt(m.profile.groupOnly, { group: n.group.name }) : undefined,
-          }))}
+          items={(nicknames.data ?? []).map((n) => {
+            const r = removal("nickname", n.id, n.nickname);
+            return {
+              key: n.id,
+              label: n.nickname,
+              note: n.group ? fmt(m.profile.groupOnly, { group: n.group.name }) : undefined,
+              action: r.action,
+              extra: r.status,
+            };
+          })}
         />
         <AddSimple kind="nickname" />
       </Section>
-
-      <p className="text-xs text-muted">{m.profile.removalSoon}</p>
 
       <Section title={m.profile.groups} help={m.profile.groupsHelp}>
         <List
@@ -146,7 +208,7 @@ function List({
   items,
   empty,
 }: {
-  items: { key: string; label: string; note?: string; href?: string; extra?: React.ReactNode }[];
+  items: { key: string; label: string; note?: string; href?: string; action?: React.ReactNode; extra?: React.ReactNode }[];
   empty: string;
 }) {
   if (!items.length) return <p className="text-sm text-muted italic">{empty}</p>;
@@ -160,11 +222,19 @@ function List({
             ) : (
               <span className="break-all">{i.label}</span>
             )}
-            {i.note && <span className="shrink-0 text-xs text-muted">{i.note}</span>}
+            <span className="flex shrink-0 items-center gap-2">
+              {i.note && <span className="text-xs text-muted">{i.note}</span>}
+              {i.action}
+            </span>
           </div>
           {i.extra}
         </li>
       ))}
     </ul>
   );
+}
+
+/** ISO time some days ago (request time; this page is dynamic). */
+function daysAgo(days: number) {
+  return new Date(Date.now() - days * 86400_000).toISOString();
 }

@@ -418,6 +418,124 @@ export type Database = {
           },
         ]
       }
+      removal_request_groups: {
+        Row: {
+          decided_at: string | null
+          decided_by: string | null
+          group_id: string
+          request_id: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          decided_at?: string | null
+          decided_by?: string | null
+          group_id: string
+          request_id: string
+          status?: string
+        }
+        Update: {
+          decided_at?: string | null
+          decided_by?: string | null
+          group_id?: string
+          request_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "removal_request_groups_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "removal_request_groups_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "removal_request_groups_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "removal_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      removal_requests: {
+        Row: {
+          closed_at: string | null
+          created_at: string
+          id: string
+          item_group_id: string | null
+          item_id: string
+          kind: string
+          profile_id: string
+          remove_item: boolean
+          status: string
+          value: string
+        }
+        ComputedFields: never
+        Insert: {
+          closed_at?: string | null
+          created_at?: string
+          id?: string
+          item_group_id?: string | null
+          item_id: string
+          kind: string
+          profile_id: string
+          remove_item: boolean
+          status?: string
+          value: string
+        }
+        Update: {
+          closed_at?: string | null
+          created_at?: string
+          id?: string
+          item_group_id?: string | null
+          item_id?: string
+          kind?: string
+          profile_id?: string
+          remove_item?: boolean
+          status?: string
+          value?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "removal_requests_item_group_id_fkey"
+            columns: ["item_group_id"]
+            isOneToOne: false
+            referencedRelation: "groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "removal_requests_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      removed_logins: {
+        Row: {
+          removed_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          removed_at?: string
+          user_id: string
+        }
+        Update: {
+          removed_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       session_groups: {
         Row: {
           group_id: string
@@ -831,10 +949,19 @@ export type Database = {
         }
         Returns: undefined
       }
+      cancel_removal: { Args: { p_request_id: string }; Returns: undefined }
       create_group: { Args: { p_name: string }; Returns: string }
       create_session: {
         Args: { p_group_ids: string[]; p_session: Json }
         Returns: string
+      }
+      decide_removal: {
+        Args: {
+          p_approve: boolean
+          p_group_ids: string[]
+          p_request_id: string
+        }
+        Returns: undefined
       }
       find_tickets: {
         Args: { p_uuids: string[] }
@@ -908,6 +1035,7 @@ export type Database = {
         }
       }
       profile_has_login: { Args: { p_profile_id: string }; Returns: boolean }
+      request_removal: { Args: { p_id: string; p_kind: string }; Returns: Json }
       review_email: {
         Args: { p_approve: boolean; p_email_id: string }
         Returns: undefined
@@ -918,7 +1046,7 @@ export type Database = {
       }
       set_contact_sharing: {
         Args: { p_group_ids: string[]; p_id: string; p_kind: string }
-        Returns: undefined
+        Returns: string[]
       }
       set_session_group: {
         Args: { p_group_id: string; p_linked: boolean; p_session_id: string }

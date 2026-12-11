@@ -394,7 +394,11 @@ describe("admin functions (people and groups)", () => {
       expect((await as.carl.rpc("set_contact_sharing", { p_kind: "phone", p_id: gPhone.id, p_group_ids: [carlGroup] })).error?.code).toBe("42501");
       ok(await as.bea.rpc("set_contact_sharing", { p_kind: "phone", p_id: gPhone.id, p_group_ids: [groupId, carlGroup] }));
       expect(await count(as.carl.from("profile_phones").select("id").eq("id", gPhone.id))).toBe(1);
-      ok(await as.bea.rpc("set_contact_sharing", { p_kind: "phone", p_id: gPhone.id, p_group_ids: [groupId] }));
+      // Taking it back is a request to carl's group (4d), until he approves.
+      expect(ok(await as.bea.rpc("set_contact_sharing", { p_kind: "phone", p_id: gPhone.id, p_group_ids: [groupId] }))).toEqual([carlGroup]);
+      expect(await count(as.carl.from("profile_phones").select("id").eq("id", gPhone.id))).toBe(1);
+      const req = ok(await as.carl.from("removal_requests").select("id").eq("item_id", gPhone.id).eq("status", "open").single());
+      ok(await as.carl.rpc("decide_removal", { p_request_id: req.id, p_approve: true, p_group_ids: [carlGroup] }));
       expect(await count(as.carl.from("profile_phones").select("id").eq("id", gPhone.id))).toBe(0);
 
       // A group admin can take a contact out of their own group, not out of someone else's.
@@ -638,5 +642,145 @@ describe("creating sessions from ticket PDFs", () => {
     created.push(sid);
     const last = await as.admin.rpc("set_session_group", { p_session_id: sid, p_group_id: groupId, p_linked: false });
     expect(last.error?.code).toBe("P0422");
+  });
+});
+
+describe("removal requests", () => {
+  const phoneOf = async (pid: string, phone: string) =>
+    (await service.from("profile_phones").select("id, shared_with").eq("profile_id", pid).eq("phone", phone).maybeSingle()).data;
+  const addPhone = async (pid: string, phone: string, groups: string[]) =>
+    ok(await service.from("profile_phones").insert({ profile_id: pid, phone, shared_with: groups }).select("id").single()).id;
+  const removal = (who: string, kind: string, id: string) => as[who].rpc("request_removal", { p_kind: kind, p_id: id });
+  const openRequest = async (itemId: string) =>
+    (await service.from("removal_requests").select("id, status, remove_item, removal_request_groups(group_id, status)").eq("item_id", itemId).eq("status", "open").maybeSingle()).data;
+
+  it("something no group sees goes at once; nobody deletes directly", async () => {
+    const id = await addPhone(profileOf.bea, "+351 911 000 001", []);
+    const r = ok(await removal("bea", "phone", id)) as { status: string };
+    expect(r.status).toBe("removed");
+    expect(await phoneOf(profileOf.bea, "+351 911 000 001")).toBeNull();
+
+    // Shared with G: deleting the row straight away is not allowed.
+    const shared = await addPhone(profileOf.bea, "+351 911 000 002", [groupId]);
+    expect(await count(as.bea.from("profile_phones").delete().eq("id", shared).select("id"))).toBe(0);
+    expect((await removal("carl", "phone", shared)).error?.code).toBe("42501");
+    await service.from("profile_phones").delete().eq("id", shared);
+  });
+
+  it("a group's admins approve or refuse for their group; the person can cancel", async () => {
+    const id = await addPhone(profileOf.bea, "+351 911 000 003", [groupId]);
+    const r = ok(await removal("bea", "phone", id)) as { status: string; waiting: string[] };
+    expect(r).toEqual({ status: "pending", waiting: [groupId] });
+    const req = (await openRequest(id))!;
+    // The admin sees it, other members don't.
+    expect(await count(as.admin.from("removal_requests").select("id").eq("id", req.id))).toBe(1);
+    expect(await count(as.carl.from("removal_requests").select("id").eq("id", req.id))).toBe(0);
+    expect((await as.carl.rpc("decide_removal", { p_request_id: req.id, p_approve: true, p_group_ids: [groupId] })).error?.code).toBe("42501");
+
+    // Cancelled: the phone stays.
+    ok(await as.bea.rpc("cancel_removal", { p_request_id: req.id }));
+    expect((await phoneOf(profileOf.bea, "+351 911 000 003"))?.shared_with).toEqual([groupId]);
+
+    // Refused: stays too.
+    ok(await removal("bea", "phone", id));
+    const req2 = (await openRequest(id))!;
+    ok(await as.admin.rpc("decide_removal", { p_request_id: req2.id, p_approve: false, p_group_ids: [groupId] }));
+    expect(await openRequest(id)).toBeNull();
+    expect((await phoneOf(profileOf.bea, "+351 911 000 003"))?.shared_with).toEqual([groupId]);
+
+    // Approved: gone.
+    ok(await removal("bea", "phone", id));
+    ok(await as.admin.rpc("decide_removal", { p_request_id: (await openRequest(id))!.id, p_approve: true, p_group_ids: [groupId] }));
+    expect(await phoneOf(profileOf.bea, "+351 911 000 003")).toBeNull();
+  });
+
+  it("several groups: each decides for itself; a refusal keeps it only there", async () => {
+    const h = ok(await service.from("groups").insert({ name: `H ${run}` }).select("id").single()).id;
+    try {
+      ok(await service.from("group_members").insert([
+        { group_id: h, profile_id: profileOf.carl, role: "admin" },
+        { group_id: h, profile_id: profileOf.bea, role: "member" },
+      ]));
+
+      // A phone in G and H: G's admin approves → no longer in G; H's approves → deleted.
+      const id = await addPhone(profileOf.bea, "+351 911 000 004", [groupId, h]);
+      const r = ok(await removal("bea", "phone", id)) as { waiting: string[] };
+      expect(r.waiting.sort()).toEqual([groupId, h].sort());
+      const req = (await openRequest(id))!;
+      // Each admin only for their own group.
+      expect((await as.admin.rpc("decide_removal", { p_request_id: req.id, p_approve: true, p_group_ids: [h] })).error?.code).toBe("42501");
+      ok(await as.admin.rpc("decide_removal", { p_request_id: req.id, p_approve: true, p_group_ids: [groupId] }));
+      expect((await phoneOf(profileOf.bea, "+351 911 000 004"))?.shared_with).toEqual([h]);
+      ok(await as.carl.rpc("decide_removal", { p_request_id: req.id, p_approve: true, p_group_ids: [h] }));
+      expect(await phoneOf(profileOf.bea, "+351 911 000 004")).toBeNull();
+
+      // A global nickname: G approves, H refuses → it becomes a nickname of H only, same age.
+      const nick = ok(await service.from("profile_nicknames").insert({ profile_id: profileOf.bea, nickname: `Bia ${run}`, created_at: "2026-01-01T00:00:00Z" }).select("id").single()).id;
+      ok(await removal("bea", "nickname", nick));
+      const nreq = (await openRequest(nick))!;
+      ok(await as.admin.rpc("decide_removal", { p_request_id: nreq.id, p_approve: true, p_group_ids: [groupId] }));
+      // Still global until everyone has decided.
+      expect(ok(await service.from("profile_nicknames").select("group_id").eq("id", nick))).toEqual([{ group_id: null }]);
+      ok(await as.carl.rpc("decide_removal", { p_request_id: nreq.id, p_approve: false, p_group_ids: [h] }));
+      const left = ok(await service.from("profile_nicknames").select("group_id, created_at").eq("profile_id", profileOf.bea).eq("nickname", `Bia ${run}`));
+      expect(left).toHaveLength(1);
+      expect(left[0].group_id).toBe(h);
+      expect(new Date(left[0].created_at).toISOString()).toBe("2026-01-01T00:00:00.000Z");
+
+      // A group nickname needs only that group; an admin's own decision is immediate.
+      const gnick = ok(await service.from("profile_nicknames").insert({ profile_id: profileOf.carl, nickname: `Carlão ${run}`, group_id: h }).select("id").single()).id;
+      expect((ok(await removal("carl", "nickname", gnick)) as { status: string }).status).toBe("removed");
+
+      // Leaving a group settles its part.
+      const id2 = await addPhone(profileOf.bea, "+351 911 000 005", [groupId, h]);
+      ok(await removal("bea", "phone", id2));
+      ok(await service.from("group_members").delete().eq("group_id", h).eq("profile_id", profileOf.bea));
+      const rest = (await openRequest(id2))!;
+      expect(rest.removal_request_groups.find((g) => g.group_id === h)?.status).toBe("approved");
+      ok(await as.admin.rpc("decide_removal", { p_request_id: rest.id, p_approve: true, p_group_ids: [groupId] }));
+      expect(await phoneOf(profileOf.bea, "+351 911 000 005")).toBeNull();
+    } finally {
+      await service.from("groups").delete().eq("id", h);
+      await service.from("profile_nicknames").delete().eq("profile_id", profileOf.bea).eq("nickname", `Bia ${run}`);
+    }
+  });
+
+  it("sharing chips: adding is immediate, taking a group away is a request", async () => {
+    const id = await addPhone(profileOf.bea, "+351 911 000 006", []);
+    expect(ok(await as.bea.rpc("set_contact_sharing", { p_kind: "phone", p_id: id, p_group_ids: [groupId] }))).toEqual([]);
+    expect((await phoneOf(profileOf.bea, "+351 911 000 006"))?.shared_with).toEqual([groupId]);
+    expect(ok(await as.bea.rpc("set_contact_sharing", { p_kind: "phone", p_id: id, p_group_ids: [] }))).toEqual([groupId]);
+    expect((await phoneOf(profileOf.bea, "+351 911 000 006"))?.shared_with).toEqual([groupId]);
+    // Ticking it again cancels the request.
+    expect(ok(await as.bea.rpc("set_contact_sharing", { p_kind: "phone", p_id: id, p_group_ids: [groupId] }))).toEqual([]);
+    expect(await openRequest(id)).toBeNull();
+    // Approved by the admin, or the admin unsharing it themselves, settles it.
+    ok(await as.bea.rpc("set_contact_sharing", { p_kind: "phone", p_id: id, p_group_ids: [] }));
+    ok(await as.admin.rpc("unshare_contact", { p_kind: "phone", p_id: id, p_group_id: groupId }));
+    expect(await openRequest(id)).toBeNull();
+    expect((await phoneOf(profileOf.bea, "+351 911 000 006"))?.shared_with).toEqual([]);
+    // The admin's own contact in their group: immediate.
+    const mine = await addPhone(profileOf.admin, "+351 911 000 007", [groupId]);
+    expect(ok(await as.admin.rpc("set_contact_sharing", { p_kind: "phone", p_id: mine, p_group_ids: [] }))).toEqual([]);
+    await service.from("profile_phones").delete().in("id", [id, mine]);
+  });
+
+  it("emails: not my last one; the one I'm logged in with is fine and stops logging in", async () => {
+    const only = ok(await service.from("profile_emails").select("id").eq("email", mail("dora")).single()).id;
+    expect((await as.dora.rpc("request_removal", { p_kind: "email", p_id: only })).error?.code).toBe("P0423");
+
+    // bea has other emails: removing the one this login uses is allowed, and unlinks it.
+    ok(await service.from("profile_emails").insert({ profile_id: profileOf.bea, email: mail("bea3") }));
+    const second = await login("bea3");
+    const uid = ok(await second.auth.getUser()).user!.id;
+    expect(ok(await service.from("profile_logins").select("profile_id").eq("user_id", uid))).toEqual([{ profile_id: profileOf.bea }]);
+    const extra = ok(await service.from("profile_emails").select("id").eq("email", mail("bea3")).single()).id;
+    expect((ok(await second.rpc("request_removal", { p_kind: "email", p_id: extra })) as { status: string }).status).toBe("removed");
+    expect(ok(await service.from("profile_logins").select("profile_id").eq("user_id", uid))).toEqual([]);
+    // The login knows why (for the "removed from your profile" message)…
+    expect(await count(second.from("removed_logins").select("user_id"))).toBe(1);
+    // …until it opens a profile again.
+    ok(await service.from("profile_emails").insert({ profile_id: profileOf.bea, email: mail("bea3") }));
+    expect(await count(second.from("removed_logins").select("user_id"))).toBe(0);
   });
 });

@@ -12,6 +12,7 @@ import {
   type ImportResult,
   addToGroup,
   createGroup,
+  decideRemoval,
   importPeople,
   renamePerson,
   reviewEmail,
@@ -53,54 +54,77 @@ const splitList = (s: string) => s.split(/[,;|]/).map((x) => x.trim()).filter(Bo
 
 // Generic pieces ----------------------------------------------------------------
 
-/** Toggle which groups see one email/phone. Saves on every click. */
+/**
+ * Toggle which groups see one email/phone. Saves on every click. Adding a group is immediate;
+ * taking one away may need its admins' approval: such groups show as pending (still shared),
+ * and clicking one again withdraws the request.
+ */
 export function SharingPicker({
   profileId,
   kind,
   id,
   groups,
   shared,
+  pending = [],
 }: {
   profileId: string;
   kind: "email" | "phone";
   id: string;
   groups: { id: string; name: string }[];
   shared: string[];
+  pending?: string[];
 }) {
-  const { m, pending, error, run } = useAction();
+  const { m, pending: saving, error, run } = useAction();
   const [on, setOn] = useState(() => new Set(shared.filter((g) => groups.some((x) => x.id === g))));
+  const [waiting, setWaiting] = useState(() => new Set(pending));
   if (groups.length === 0) return <span className="text-xs text-muted">{m.profile.onlyYou}</span>;
   const toggle = (g: string) => {
-    const next = new Set(on);
-    if (next.has(g)) next.delete(g);
-    else next.add(g);
-    const before = on;
-    setOn(next);
-    run(() => setContactSharing(profileId, kind, id, [...next]).then((r) => {
-      if (!r.ok) setOn(before);
-      return r;
-    }));
+    // Groups I want: shared ones not being taken away, then the click.
+    const wanted = new Set([...on].filter((x) => !waiting.has(x)));
+    if (waiting.has(g)) wanted.add(g);
+    else if (on.has(g)) wanted.delete(g);
+    else wanted.add(g);
+    run(() =>
+      setContactSharing(profileId, kind, id, [...wanted]).then((r) => {
+        if (r.ok) {
+          setWaiting(new Set(r.pending));
+          setOn(new Set([...wanted, ...r.pending]));
+          return { ok: true } as const;
+        }
+        return r;
+      }),
+    );
   };
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-xs">
       <span className="text-muted">{on.size ? m.profile.visibleIn : m.profile.onlyYou}</span>
-      {groups.map((g) => (
-        <button
-          key={g.id}
-          type="button"
-          disabled={pending}
-          aria-pressed={on.has(g.id)}
-          onClick={() => toggle(g.id)}
-          className={`rounded-full border px-2 py-0.5 ${on.has(g.id) ? "border-accent bg-accent text-accent-foreground" : "border-border text-muted line-through"}`}
-        >
-          {g.name}
-        </button>
-      ))}
+      {groups.map((g) => {
+        const state = waiting.has(g.id) ? "waiting" : on.has(g.id) ? "on" : "off";
+        return (
+          <button
+            key={g.id}
+            type="button"
+            disabled={saving}
+            aria-pressed={state !== "off"}
+            title={state === "waiting" ? m.profile.pendingChip : undefined}
+            onClick={() => toggle(g.id)}
+            className={`rounded-full border px-2 py-0.5 ${
+              state === "on"
+                ? "border-accent bg-accent text-accent-foreground"
+                : state === "waiting"
+                  ? "border-dashed border-amber-500 text-amber-700 dark:text-amber-300"
+                  : "border-border text-muted line-through"
+            }`}
+          >
+            {g.name}
+            {state === "waiting" && " ⏳"}
+          </button>
+        );
+      })}
       {error && <span role="alert" className="text-red-600 dark:text-red-400">{error}</span>}
     </span>
   );
 }
-
 
 /** One text field + button; `action` is usually a bound server action. */
 export function InlineAdd({
@@ -217,6 +241,22 @@ export function ReviewEmail({ emailId }: { emailId: string }) {
         {m.admin.approve}
       </button>
       <button type="button" className={cls.danger} disabled={pending} onClick={() => run(() => reviewEmail(emailId, false))}>
+        {m.admin.reject}
+      </button>
+      {error && <span role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</span>}
+    </span>
+  );
+}
+
+/** Approve / refuse a removal request for the groups shown. */
+export function DecideRemoval({ requestId, groupIds }: { requestId: string; groupIds: string[] }) {
+  const { m, pending, error, run } = useAction();
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <button type="button" className={cls.button} disabled={pending} onClick={() => run(() => decideRemoval(requestId, true, groupIds))}>
+        {m.admin.approve}
+      </button>
+      <button type="button" className={cls.danger} disabled={pending} onClick={() => run(() => decideRemoval(requestId, false, groupIds))}>
         {m.admin.reject}
       </button>
       {error && <span role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</span>}

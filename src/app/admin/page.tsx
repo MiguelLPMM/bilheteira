@@ -5,6 +5,7 @@ import { getMessages } from "@/i18n/server";
 import { requireAdmin } from "@/lib/admin";
 import { createClient } from "@/lib/supabase/server";
 import { CreateGroupForm, ReviewEmail } from "./admin-forms";
+import { RemovalRequests } from "./removal-requests";
 
 export default async function AdminPage() {
   const ctx = await requireAdmin("/admin");
@@ -27,6 +28,7 @@ export default async function AdminPage() {
 
   return (
     <Page title={m.admin.title}>
+      <RemovalRequests ctx={ctx} />
       <Section title={m.admin.groups}>
         {ctx.groups.length === 0 ? (
           <p className={cls.muted}>{m.admin.noGroups}</p>

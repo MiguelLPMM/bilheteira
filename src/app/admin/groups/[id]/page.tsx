@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { addContact, addNickname, removeMember, removeNickname, unshareContact } from "../../actions";
 import { GuestActions } from "../../../sessions/session-list";
 import { AddPersonForm, CsvImport, GroupSettingsForm, InlineAdd, RemoveButton, RoleSelect } from "../../admin-forms";
+import { RemovalRequests } from "../../removal-requests";
 
 export default async function GroupAdminPage({ params }: PageProps<"/admin/groups/[id]">) {
   const { id } = await params;
@@ -56,6 +57,8 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
       title={group.name}
       back={<Link href="/admin" className="text-sm text-muted hover:underline">← {m.admin.title}</Link>}
     >
+      <RemovalRequests ctx={ctx} groupId={id} />
+
       <Section title={m.admin.settings}>
         <GroupSettingsForm
           groupId={id}

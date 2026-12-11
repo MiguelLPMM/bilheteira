@@ -201,16 +201,29 @@ export async function unshareContact(
   return fail(error);
 }
 
-/** The person (or a site admin) picks which of the person's groups see a contact. */
+/** The person (or a site admin) picks which of the person's groups see a contact. Taking a
+ *  group away is a request to its admins (unless I administer it): `pending` lists those. */
 export async function setContactSharing(
   profileId: string,
   kind: "email" | "phone",
   id: string,
   groupIds: string[],
-): Promise<AdminResult> {
+): Promise<{ ok: true; pending: string[] } | { ok: false; error: AdminError }> {
   const supabase = await createClient();
-  const { error } = await supabase.rpc("set_contact_sharing", { p_kind: kind, p_id: id, p_group_ids: groupIds });
+  const { data, error } = await supabase.rpc("set_contact_sharing", { p_kind: kind, p_id: id, p_group_ids: groupIds });
   refresh(undefined, profileId);
+  revalidatePath("/profile");
+  revalidatePath("/admin/groups/[id]", "page");
+  if (error) return fail(error) as { ok: false; error: AdminError };
+  return { ok: true, pending: data ?? [] };
+}
+
+/** A group admin approves or refuses a removal request for the given groups (theirs; site
+ *  admins any). */
+export async function decideRemoval(requestId: string, approve: boolean, groupIds: string[]): Promise<AdminResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("decide_removal", { p_request_id: requestId, p_approve: approve, p_group_ids: groupIds });
+  revalidatePath("/admin", "layout");
   revalidatePath("/profile");
   return fail(error);
 }

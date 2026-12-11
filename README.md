@@ -16,7 +16,7 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 1     | Ticket engine (parse, sort, cut, merge, PNG)      | done        |
 | 2     | Database schema, permissions, storage             | done        |
 | 3     | Login, profile, language and theme                | done        |
-| 4     | Admin: people, groups, upload, list, assignments  | in progress (people, groups, session upload, list and seats done) |
+| 4     | Admin: people, groups, upload, list, assignments, removal requests | done |
 | 5     | User: sessions, countdown, tickets                |             |
 | 6+    | Timeline, PWA, push, calendar, posters, Gmail import |          |
 
@@ -150,12 +150,25 @@ migration that has already been applied; add a new one.
   shared with their group only, so adding someone by an email you know reveals nothing else.
   Contacts a person adds themselves start private; they pick the groups on their profile
   (`set_contact_sharing`). A group admin can take a contact out of their group
-  (`unshare_contact`) but only the person or a site admin deletes it. Admin pages show
+  (`unshare_contact`) but cannot delete it. Admin pages show
   everything the viewer can see about a person (through any group or session) and tag what is
   not shared with the group being viewed.
 - Logging in with an email that belongs to a profile links the login to it automatically
   (also when the email is added to the profile later). Every listed email is trusted: admins
   add them, or the person confirms them with a code.
+
+**Removing things from your profile** (`request_removal`, tables `removal_requests` +
+`removal_request_groups`): adding is immediate, removing is not. Removing an email, phone or
+nickname, or no longer sharing a contact with a group (unticking it), needs the approval of the
+admins of each group that sees it; each admin decides for their own groups (`decide_removal`),
+and groups the person administers agree at once. Something no group sees goes at once. Each
+approval takes effect for that group; when all have decided the item is deleted, or kept only in
+the groups that refused (a global nickname becomes a nickname of those groups). The person can
+withdraw a request (`cancel_removal`, or tick the group again). Site admins see every pending
+request on /admin as a last resort (a separate list; the header count is only for groups you
+administer). You can't remove your last email; a removed email stops logging in to that
+profile: that login then shows "this email was removed from your profile" (`removed_logins`)
+until you log in with another email. Leaving a group settles its pending part.
 
 **Admin functions** (RPCs that check permissions themselves): `create_group` (anyone with a
 profile; becomes its admin; 3 per hour, 10 per day), `import_people` (add people to one

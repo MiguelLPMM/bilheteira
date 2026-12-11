@@ -61,6 +61,11 @@ export function formatSessionTime(startsAt: Date, endsAt: Date | null, locale: L
   return `${first} → ${morning.day}, ${times}`;
 }
 
+/** "sex, 17 dez" (Lisbon date). */
+export function formatDay(d: Date, locale: Locale): string {
+  return parts(d, locale).day;
+}
+
 /** 1090 → "10,90 €" */
 export function formatPrice(cents: number, locale: Locale): string {
   return new Intl.NumberFormat(intl(locale), { style: "currency", currency: "EUR" }).format(cents / 100);

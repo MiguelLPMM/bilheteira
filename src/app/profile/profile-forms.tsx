@@ -2,9 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useI18n } from "@/i18n/client";
-import type { Messages } from "@/i18n/messages";
+import { type Messages, fmt } from "@/i18n/messages";
 import { createClient } from "@/lib/supabase/client";
-import { type ActionResult, addNickname, addPhone, confirmEmailCode, sendEmailCode } from "./actions";
+import { type ActionResult, addNickname, addPhone, cancelRemoval, confirmEmailCode, requestRemoval, sendEmailCode } from "./actions";
 
 const input =
   "min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 outline-none focus:ring-2 focus:ring-accent";
@@ -25,6 +25,59 @@ function Feedback({ error, success }: { error?: string; success?: string }) {
   if (error) return <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>;
   if (success) return <p className="text-sm text-green-700 dark:text-green-400">{success}</p>;
   return null;
+}
+
+const danger = "rounded-md px-2 py-0.5 text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950 disabled:opacity-50";
+
+/** Remove one of my emails/phones/nicknames: at once, or as a request to the group admins. */
+export function RemoveItem({ kind, id, value }: { kind: "email" | "phone" | "nickname"; id: string; value: string }) {
+  const { m } = useI18n();
+  const [pending, start] = useTransition();
+  const [message, setMessage] = useState<{ error?: string; success?: string }>({});
+  return (
+    <span className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        className={danger}
+        disabled={pending}
+        onClick={() => {
+          if (!window.confirm(fmt(m.profile.confirmRemove, { value }))) return;
+          start(async () => {
+            const r = await requestRemoval(kind, id);
+            if (r.ok) setMessage({ success: r.removed ? m.profile.removed : m.profile.removalSent });
+            else setMessage({ error: r.error === "lastEmail" ? m.profile.lastEmail : m.login.errorGeneric });
+          });
+        }}
+      >
+        {m.profile.remove}
+      </button>
+      {message.error && <span role="alert" className="text-xs text-red-600 dark:text-red-400">{message.error}</span>}
+      {message.success && <span className="text-xs text-green-700 dark:text-green-400">{message.success}</span>}
+    </span>
+  );
+}
+
+/** Withdraw my open removal request. */
+export function CancelRemoval({ requestId }: { requestId: string }) {
+  const { m } = useI18n();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState("");
+  return (
+    <span className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        className="rounded-md px-2 py-0.5 text-xs underline hover:bg-card disabled:opacity-50"
+        disabled={pending}
+        onClick={() => start(async () => {
+          const r = await cancelRemoval(requestId);
+          setError(r.ok ? "" : m.login.errorGeneric);
+        })}
+      >
+        {m.profile.cancelRequest}
+      </button>
+      {error && <span role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</span>}
+    </span>
+  );
 }
 
 /** Add a phone or a nickname (applies straight away). */

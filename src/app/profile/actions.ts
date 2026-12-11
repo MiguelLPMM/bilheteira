@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { createAdminClient, createDetachedClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -80,4 +81,39 @@ export async function confirmEmailCode(email: string, code: string): Promise<Act
 
   revalidatePath("/profile");
   return { ok: true };
+}
+
+export type RemovalResult =
+  | { ok: true; removed: boolean }
+  | { ok: false; error: "auth" | "lastEmail" | "generic" };
+
+/** Remove one of my emails, phones or nicknames. Gone at once if no group sees it (or I
+ *  administer every group that does); otherwise each group's admins must approve.
+ *  Removing the email I'm logged in with: that login no longer opens my profile. */
+export async function requestRemoval(kind: "email" | "phone" | "nickname", id: string): Promise<RemovalResult> {
+  const user = await getCurrentUser();
+  if (!user?.profile) return { ok: false, error: "auth" };
+  const supabase = await createClient();
+  const { data: row } = kind === "email"
+    ? await supabase.from("profile_emails").select("email").eq("id", id).maybeSingle()
+    : { data: null };
+  const { data, error } = await supabase.rpc("request_removal", { p_kind: kind, p_id: id });
+  revalidatePath("/profile");
+  revalidatePath("/admin", "layout");
+  if (error) return { ok: false, error: error.code === "P0423" ? "lastEmail" : "generic" };
+  const removed = (data as { status?: string } | null)?.status === "removed";
+  // This login no longer opens my profile: the home page says so (with a logout button).
+  if (removed && row && row.email.toLowerCase() === user.email?.toLowerCase()) redirect("/");
+  return { ok: true, removed };
+}
+
+/** Withdraw my open removal request (approvals already given stay). */
+export async function cancelRemoval(requestId: string): Promise<ActionResult> {
+  const profile = await requireProfile();
+  if (!profile) return { ok: false, error: "auth" };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("cancel_removal", { p_request_id: requestId });
+  revalidatePath("/profile");
+  revalidatePath("/admin", "layout");
+  return error ? { ok: false, error: "generic" } : { ok: true };
 }

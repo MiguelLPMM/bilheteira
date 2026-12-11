@@ -3,6 +3,7 @@ import { cls } from "@/components/ui";
 import { getLocale, getMessages } from "@/i18n/server";
 import { fmt } from "@/i18n/messages";
 import { getCurrentUser } from "@/lib/auth";
+import { NoProfile } from "@/components/no-profile";
 import { formatSessionTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
@@ -25,10 +26,7 @@ export default async function Home() {
   if (!user.profile) {
     return (
       <main className="mx-auto w-full max-w-xl space-y-3 px-4 py-10">
-        <div className="space-y-2 rounded-lg border border-border bg-card p-5">
-          <h1 className="text-lg font-semibold">{m.home.noProfileTitle}</h1>
-          <p className="text-sm text-muted">{fmt(m.home.noProfileText, { email: user.email ?? "" })}</p>
-        </div>
+        <NoProfile user={user} />
       </main>
     );
   }
