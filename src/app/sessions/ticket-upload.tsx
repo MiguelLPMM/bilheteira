@@ -7,6 +7,7 @@ import { Feedback, cls } from "@/components/ui";
 import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/messages";
 import { formatPrice, formatSessionTime } from "@/lib/format";
+import { effectivePrices } from "@/lib/prices";
 import { createClient } from "@/lib/supabase/client";
 import { isNosUrl } from "./nos-url";
 import { readTicketPdfs, saveTickets, seatKey, type ScreeningTickets } from "./save-tickets";
@@ -137,7 +138,11 @@ export function TicketUpload({ groups, target }: { groups: { id: string; name: s
     }
   }
 
-  const total = prep?.tickets.reduce((sum, t) => sum + (t.priceCents ?? 0), 0) ?? 0;
+  // Everything here is bought by the same person, so 1=2 tickets pair up among themselves.
+  const prices = effectivePrices(
+    (prep?.tickets ?? []).map((t) => ({ id: seatKey(t), ticketType: t.ticketType, priceCents: t.priceCents, buyer: "me" })),
+  );
+  const total = prep?.tickets.reduce((sum, t) => sum + (prices.get(seatKey(t)) ?? 0), 0) ?? 0;
   const blocked = !!prep && (prep.elsewhere.length > 0 || prep.hidden);
 
   return (
@@ -193,7 +198,7 @@ export function TicketUpload({ groups, target }: { groups: { id: string; name: s
                 <tr key={seatKey(t)} className="border-t border-border">
                   <td className="py-1 pr-2 font-medium">{t.row}{t.seat}</td>
                   <td className="py-1 pr-2">{t.ticketType}</td>
-                  <td className="py-1 text-right">{t.priceCents != null ? formatPrice(t.priceCents, locale) : ""}</td>
+                  <td className="py-1 text-right">{prices.get(seatKey(t)) != null ? formatPrice(prices.get(seatKey(t))!, locale) : ""}</td>
                 </tr>
               ))}
               <tr className="border-t border-border font-medium">

@@ -5,6 +5,7 @@ import { fmt } from "@/i18n/messages";
 import { getLocale, getMessages } from "@/i18n/server";
 import { getCurrentUser } from "@/lib/auth";
 import { formatPrice, formatSessionTime } from "@/lib/format";
+import { effectivePrices } from "@/lib/prices";
 import { createClient } from "@/lib/supabase/server";
 import { type Candidate, normalizeName, personName } from "@/lib/match-names";
 import { compareRows } from "@/lib/tickets/group";
@@ -38,7 +39,7 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
     supabase.from("session_hosts").select("profile:profiles(id, first_name, last_name)").eq("session_id", id),
     supabase
       .from("tickets")
-      .select("id, seat_row, seat_number, ticket_type, pdf_path, png_path, attendee_id, ticket_prices(price_cents)")
+      .select("id, seat_row, seat_number, ticket_type, pdf_path, png_path, attendee_id, ticket_prices(price_cents), source_file:source_files(uploaded_by)")
       .eq("session_id", id),
     supabase
       .from("attendees")
@@ -53,7 +54,11 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
     (a, b) => compareRows(a.seat_row, b.seat_row) || a.seat_number - b.seat_number,
   );
   const missingFiles = seats.some((t) => !t.pdf_path || !t.png_path);
-  const total = seats.reduce((sum, t) => sum + (t.ticket_prices?.price_cents ?? 0), 0);
+  // 1=2 card tickets: NOS prints the full price on each; a pair costs one.
+  const prices = effectivePrices(
+    seats.map((t) => ({ id: t.id, ticketType: t.ticket_type, priceCents: t.ticket_prices?.price_cents ?? null, buyer: t.source_file?.uploaded_by ?? null })),
+  );
+  const total = seats.reduce((sum, t) => sum + (prices.get(t.id) ?? 0), 0);
 
   // Possible extra hosts: members of the session's groups who aren't hosts yet.
   const { data: members } = groups.length
@@ -176,7 +181,7 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
                 </td>
                 <td className="py-1 pr-2">{t.ticket_type}</td>
                 <td className="py-1 pr-2 text-right">
-                  {t.ticket_prices ? formatPrice(t.ticket_prices.price_cents, locale) : ""}
+                  {prices.get(t.id) != null ? formatPrice(prices.get(t.id)!, locale) : ""}
                 </td>
                 <td className={`py-1 text-right ${t.pdf_path && t.png_path ? "text-muted" : "text-red-600 dark:text-red-400"}`}>
                   {t.pdf_path && t.png_path ? m.session.filesOk : m.session.filesMissing}

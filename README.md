@@ -279,6 +279,12 @@ Português") and pick one, search another name, or remove it. Shown on home card
 session page. **Access log**: the manage page lists who viewed, downloaded, copied, shared or
 saved offline which ticket, newest first.
 
+**Prices**: NOS prints the full price on every "(1=2)" ticket (Cartão NOS, WTF), but each
+pair costs one price. `src/lib/prices.ts` works out what each seat cost when prices are shown
+(upload preview, manage page): when a buyer's tickets (by uploader) include any 1=2 ones, what
+they paid (one price per pair plus the other tickets) is split evenly over all their seats;
+purchases without 1=2 keep the printed prices.
+
 **Gmail import** (`/admin/gmail`, site admins): Google's token client asks for read-only
 Gmail access in the browser (`src/lib/gmail.ts`); the short-lived token is never stored or
 sent to the server. The page searches Gmail (default `"Cinemas NOS" has:attachment
