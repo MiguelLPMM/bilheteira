@@ -44,7 +44,7 @@ export default async function HistoryPage() {
       <ul className="divide-y divide-border rounded-md border border-border">
         {past.map((s) => (
           <li key={s.id}>
-            <Link href={`/sessions/${s.id}`} className="flex gap-3 px-3 py-2 hover:bg-card">
+            <Link href={`/sessions/${s.id}?from=history`} className="flex gap-3 px-3 py-2 hover:bg-card">
               {s.poster_url && (
                 // eslint-disable-next-line @next/next/no-img-element -- TMDB image, already sized
                 <img src={s.poster_url} alt="" className="w-10 shrink-0 self-start rounded" loading="lazy" />

@@ -328,7 +328,7 @@ function TicketActions({ sessionId, film, tickets, autoView = false }: { session
 }
 
 /** Keeps the screen on while mounted (taken again when the page comes back into view). */
-function useWakeLock() {
+export function useWakeLock() {
   useEffect(() => {
     if (!("wakeLock" in navigator)) return;
     let lock: WakeLockSentinel | null = null;
@@ -354,7 +354,7 @@ function useWakeLock() {
 }
 
 /** Full-screen tickets on white (bright, so the codes scan at the door); several stack. */
-function TicketViewer({ images, title, onClose }: { images: { url: string; label: string }[]; title: string; onClose: () => void }) {
+export function TicketViewer({ images, title, onClose }: { images: { url: string; label: string }[]; title: string; onClose: () => void }) {
   const { m } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   useWakeLock();

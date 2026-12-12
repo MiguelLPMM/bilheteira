@@ -6,10 +6,10 @@ import { fmt } from "@/i18n/messages";
 import { getCurrentUser } from "@/lib/auth";
 import { NoProfile } from "@/components/no-profile";
 import { InstallHint } from "@/components/pwa";
-import { AutoOpen } from "@/components/auto-open";
 import { autoOpenWindow, hiddenFrom } from "@/lib/timeline";
 import { createClient } from "@/lib/supabase/server";
 import { SessionTime } from "@/components/session-time";
+import { HomePager } from "./home-pager";
 
 export default async function Home() {
   const [m, user] = await Promise.all([getMessages(), getCurrentUser()]);
@@ -51,17 +51,29 @@ export default async function Home() {
   ]);
   const now = nowMs();
   const list = (sessions ?? []).filter((s) => now < hiddenFrom(Date.parse(s.starts_at), s.ends_at ? Date.parse(s.ends_at) : null));
-  const [hosting, { data: seats }] = await Promise.all([
+  const ids = list.map((s) => s.id);
+  const [hosting, { data: seats }, { data: links }] = await Promise.all([
     Promise.all(list.map(async (s) => (await supabase.rpc("is_host", { p_session_id: s.id })).data === true)),
-    supabase.rpc("my_seats", { p_session_ids: list.map((s) => s.id) }),
+    supabase.rpc("my_seats", { p_session_ids: ids }),
+    // Which groups each session comes from (only groups I can see).
+    ids.length ? supabase.from("session_groups").select("session_id, group:groups(name)").in("session_id", ids) : { data: [] },
   ]);
+  const groupsOf = (id: string) =>
+    (links ?? []).filter((l) => l.session_id === id).flatMap((l) => (l.group ? [l.group.name] : [])).sort((a, b) => a.localeCompare(b));
   const onList = new Set(mineIds ?? []);
   const seatsOf = (id: string) => (seats ?? []).filter((t) => t.session_id === id).map((t) => `${t.seat_row}${t.seat_number}`);
-  const cards = list.map((s, i) => ({ ...s, host: hosting[i], seats: seatsOf(s.id) }));
+  const cards = list.map((s, i) => ({ ...s, host: hosting[i], seats: seatsOf(s.id), groups: groupsOf(s.id) }));
+  // My next session, my later ones (I'm on their lists), then the rest I can see.
   const mine = cards.filter((c) => onList.has(c.id));
+  const next = mine[0] ?? null;
+  const upcoming = mine.slice(1);
   const others = cards.filter((c) => !onList.has(c.id));
-  // About to start (or running) and I have a seat: opening the app goes straight to the ticket.
+  // About to start (or running) and I have a seat: a second page with just my ticket.
   const jump = mine.find((c) => c.seats.length && autoOpenWindow(Date.parse(c.starts_at), c.ends_at ? Date.parse(c.ends_at) : null, now));
+  const jumpSeats = jump ? (seats ?? []).filter((t) => t.session_id === jump.id && t.png_path) : [];
+  const ticket = jump && jumpSeats.length
+    ? { sessionId: jump.id, film: jump.film_title, seats: jumpSeats.map((t) => ({ id: t.ticket_id, label: `${t.seat_row}${t.seat_number}` })) }
+    : null;
 
   const card = (c: (typeof cards)[number]) => (
     <li key={c.id} className="relative rounded-lg border border-border bg-card p-4 transition hover:border-accent has-[>a:active]:scale-[0.98] has-[>a:active]:border-accent">
@@ -78,10 +90,20 @@ export default async function Home() {
           <p className={cls.muted}>{c.cinema}{c.room ? ` · ${c.room}` : ""}</p>
           <SessionTime startsAt={c.starts_at} endsAt={c.ends_at} locale={locale} className="text-sm" />
         </div>
-        {c.seats.length > 0 && (
-          <div className="shrink-0 text-right">
-            <p className="text-xs text-muted">{c.seats.length > 1 ? m.session.yourSeats : m.session.yourSeat}</p>
-            <p className="text-xl font-bold">{c.seats.join(" · ")}</p>
+        {(c.groups.length > 0 || c.seats.length > 0) && (
+          <div className="shrink-0 space-y-2 text-right">
+            {c.groups.length > 0 && (
+              <div>
+                <p className="text-xs text-muted">{c.groups.length > 1 ? m.home.groups : m.home.group}</p>
+                <p className="font-semibold">{c.groups.join(", ")}</p>
+              </div>
+            )}
+            {c.seats.length > 0 && (
+              <div>
+                <p className="text-xs text-muted">{c.seats.length > 1 ? m.session.yourSeats : m.session.yourSeat}</p>
+                <p className="text-xl font-bold">{c.seats.join(" · ")}</p>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -97,32 +119,39 @@ export default async function Home() {
   );
 
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">{fmt(m.home.welcome, { name: user.profile.firstName })}</h1>
-        {((canCreate ?? []).length > 0 || user.isSiteAdmin) && (
-          <Link href="/sessions/new" className={cls.button}>{m.session.newButton}</Link>
+    <HomePager ticket={ticket}>
+      <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-bold">{fmt(m.home.welcome, { name: user.profile.firstName })}</h1>
+          {((canCreate ?? []).length > 0 || user.isSiteAdmin) && (
+            <Link href="/sessions/new" className={cls.button}>{m.session.newButton}</Link>
+          )}
+        </div>
+        <InstallHint />
+        {cards.length === 0 && <p className="text-muted">{m.home.sessionsSoon}</p>}
+        {next && (
+          <section className="space-y-2">
+            <h2 className="font-semibold">{m.home.nextSession}</h2>
+            <ul className="space-y-3">{card(next)}</ul>
+          </section>
         )}
-      </div>
-      {jump && <AutoOpen sessionId={jump.id} />}
-      <InstallHint />
-      {cards.length === 0 && <p className="text-muted">{m.home.sessionsSoon}</p>}
-      {mine.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="font-semibold">{m.session.mySessions}</h2>
-          <ul className="space-y-3">{mine.map(card)}</ul>
-        </section>
-      )}
-      {others.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="font-semibold">{mine.length ? m.session.otherSessions : m.session.sessions}</h2>
-          <ul className="space-y-3">{others.map(card)}</ul>
-        </section>
-      )}
-      <p className="text-sm">
-        <Link href="/history" className="text-muted hover:underline">{m.history.link} →</Link>
-      </p>
-    </main>
+        {upcoming.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="font-semibold">{m.home.upcoming}</h2>
+            <ul className="space-y-3">{upcoming.map(card)}</ul>
+          </section>
+        )}
+        {others.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="font-semibold">{m.home.others}</h2>
+            <ul className="space-y-3">{others.map(card)}</ul>
+          </section>
+        )}
+        <p className="text-sm">
+          <Link href="/history" className="text-muted hover:underline">{m.history.link} →</Link>
+        </p>
+      </main>
+    </HomePager>
   );
 }
 

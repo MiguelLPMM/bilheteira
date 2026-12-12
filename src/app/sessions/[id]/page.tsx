@@ -123,9 +123,16 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
   // Arrived here from the home page right before the session: show my ticket at once.
   const autoOpen = query.ticket === "1" && autoOpenWindow(startMs, endMs, nowMs());
   const arrivedCount = attendees.filter((a) => a.checked_in_at).length;
+  // Back goes where I came from: history, a group page, or home.
+  const from = typeof query.from === "string" ? query.from : "";
+  const fromGroup = from.match(/^group-([0-9a-f-]{36})$/i)?.[1];
+  const back =
+    from === "history" ? { href: "/history", label: m.history.title }
+    : fromGroup ? { href: `/groups/${fromGroup}`, label: m.nav.group }
+    : { href: "/", label: m.nav.home };
 
   return (
-    <Page title={s.film_title} back={<Link href="/" className="text-sm text-muted hover:underline">← {m.nav.home}</Link>}>
+    <Page title={s.film_title} back={<Link href={back.href} className="text-sm text-muted hover:underline">← {back.label}</Link>}>
       <div className={`${cls.card} space-y-1`}>
         {s.poster_url && (
           // eslint-disable-next-line @next/next/no-img-element -- TMDB image, already sized

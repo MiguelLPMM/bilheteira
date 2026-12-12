@@ -49,10 +49,13 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <NavProgress />
           <Header />
           <div className="flex flex-1 flex-col">{children}</div>
-          <footer className="flex justify-center gap-4 p-4 text-xs text-muted">
-            <Link href="/privacy" className="hover:underline">{m.legal.privacy}</Link>
-            <Link href="/terms" className="hover:underline">{m.legal.terms}</Link>
-          </footer>
+          {/* Logged in, these links live in the side menu. */}
+          {!user?.profile && (
+            <footer className="flex justify-center gap-4 p-4 text-xs text-muted">
+              <Link href="/privacy" className="hover:underline">{m.legal.privacy}</Link>
+              <Link href="/terms" className="hover:underline">{m.legal.terms}</Link>
+            </footer>
+          )}
         </I18nProvider>
       </body>
     </html>

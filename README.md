@@ -249,10 +249,19 @@ session page sees ✓ per person and "x de y já entraram"; hosts can also mark 
 own PDF and PNG there, then uploaded with the user's login (storage rules allow hosts only).
 
 **Time** (`src/lib/timeline.ts`, Europe/Lisbon): a session leaves the home page at 08:00 the
-morning after it ends (`hiddenFrom`) and moves to `/history`. Opening the app from 15 minutes
-before the start until the end jumps to my ticket (`AutoOpen` → `/sessions/[id]?ticket=1`,
-which opens the viewer), once per app launch. After the cleanup the session page says the
-tickets were deleted.
+morning after it ends (`hiddenFrom`) and moves to `/history`. From 15 minutes before the start
+until the end, when I have a seat, the home page becomes two side-by-side pages
+(`src/app/home-pager.tsx`): home and my ticket alone (tap for full screen, screen kept on).
+Swipe between them (CSS scroll snap) or use the bottom bar (Home / Ticket; outside that window
+the Ticket tab is greyed out); opening the app then lands on the ticket, once per app launch. After the cleanup the session page says the tickets were deleted.
+
+**Navigation**: the header has a burger menu (`src/app/header-menu.tsx`, a drawer rendered in
+`<body>` so the header's blur doesn't trap it) with Sessions, Groups (`/groups`), Profile and Admin (with
+the removal-request count), and Privacy / Terms at the bottom (the page footer with those
+links is only for visitors who aren't logged in); my name opens Profile and Log out; language
+and theme stay in the header. The home page shows my next session, my other upcoming ones
+(I'm on their lists), then other sessions I can see; each card names its groups above my
+seats, then the history link. A session page opened from the history or a group page goes back there (`?from=`).
 
 **Push notifications**: events write rows to `notifications` (an outbox) through database
 triggers: a seat given or taken (checked at commit, so a swap reads as one change), a swap

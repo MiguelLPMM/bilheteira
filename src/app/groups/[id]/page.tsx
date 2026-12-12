@@ -34,7 +34,7 @@ export default async function GroupPage({ params }: PageProps<"/groups/[id]">) {
 
   const row = (s: (typeof sessions)[number], countdown: boolean) => (
     <li key={s.id}>
-      <Link href={`/sessions/${s.id}`} className="flex gap-3 px-3 py-2 hover:bg-card">
+      <Link href={`/sessions/${s.id}?from=group-${id}`} className="flex gap-3 px-3 py-2 hover:bg-card">
         {s.poster_url && (
           // eslint-disable-next-line @next/next/no-img-element -- TMDB image, already sized
           <img src={s.poster_url} alt="" className="w-10 shrink-0 self-start rounded" loading="lazy" />
@@ -50,7 +50,7 @@ export default async function GroupPage({ params }: PageProps<"/groups/[id]">) {
   );
 
   return (
-    <Page title={group.name} back={<Link href="/profile" className="text-sm text-muted hover:underline">← {m.nav.profile}</Link>}>
+    <Page title={group.name} back={<Link href="/groups" className="text-sm text-muted hover:underline">← {m.nav.groups}</Link>}>
       {canManage && (
         <Link href={`/admin/groups/${id}`} className={`${cls.ghost} inline-block border border-border`}>{m.group.manage}</Link>
       )}
