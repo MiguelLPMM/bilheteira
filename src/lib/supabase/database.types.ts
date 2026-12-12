@@ -1211,9 +1211,14 @@ export type Database = {
         Args: { p_group_ids: string[]; p_rows: Json }
         Returns: Json
       }
+      imported_gmail_messages: { Args: { p_ids: string[] }; Returns: string[] }
       is_host: { Args: { p_session_id: string }; Returns: boolean }
       make_profile_real: {
         Args: { p_first: string; p_last: string; p_profile_id: string }
+        Returns: undefined
+      }
+      mark_session_files_gone: {
+        Args: { p_session_id: string }
         Returns: undefined
       }
       merge_conflicts: {

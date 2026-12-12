@@ -21,7 +21,8 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 6     | Timeline: auto-open, hiding at 08:00, history, cleanup | done    |
 | 7     | PWA: install, offline tickets, screen kept on      | done        |
 | 8     | Push notifications, calendar, posters, access log  | done        |
-| 9+    | Gmail import, polish                               |             |
+| 9     | Gmail import                                       | done        |
+| 10    | Polish (PT/EN, dark mode)                          |             |
 
 ## Getting started
 
@@ -278,6 +279,19 @@ Português") and pick one, search another name, or remove it. Shown on home card
 session page. **Access log**: the manage page lists who viewed, downloaded, copied, shared or
 saved offline which ticket, newest first.
 
+**Gmail import** (`/admin/gmail`, site admins): Google's token client asks for read-only
+Gmail access in the browser (`src/lib/gmail.ts`); the short-lived token is never stored or
+sent to the server. The page searches Gmail (default `"Cinemas NOS" has:attachment
+filename:pdf`, editable), skips emails imported before (`imported_gmail_messages`),
+downloads the PDF attachments and reads them with the same engine as an upload (invoices are
+ignored). Tickets are grouped by screening, so several purchases for one showing make one
+session. Each screening is shown as new, joining an existing session (same screening, or
+some of its tickets already there), already in the app, or held in a session you can't see.
+Imported sessions are shared with the groups you pick (remembered on that device). Sessions
+that are over keep no files (`mark_session_files_gone`, history only); upcoming ones get
+their seats cut like an upload. The save step is shared with the upload form
+(`src/app/sessions/save-tickets.ts`); files record `origin = gmail` and the message id.
+
 **App (PWA)**: `src/app/manifest.ts` + icons in `public/icons` make it installable (the home
 page shows an "Instalar" button where the browser offers one, and Safari instructions on
 iPhone). `public/sw.js` only handles page loads: with no network it shows `public/offline.html`.
@@ -302,6 +316,11 @@ those tickets on white. The ticket viewer and the offline page keep the screen o
 - **Push:** set `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`
   (generate the keys with `npx web-push generate-vapid-keys`), and in Supabase Vault
   `app_url` (production URL) and `cron_secret` (same as `CRON_SECRET`).
+- **Gmail import:** a separate Google Cloud project with the Gmail API enabled, OAuth
+  consent screen in Testing with only the owner as test user, and an OAuth client of type
+  "Web application" whose JavaScript origins are the production URL and
+  `http://localhost:3000`. Its client ID goes in `NEXT_PUBLIC_GMAIL_CLIENT_ID` (public; no
+  secret is used).
 - **Posters:** a free TMDB account → Settings → API → "API Read Access Token" in
   `TMDB_READ_TOKEN`.
 - **File cleanup:** `GET /api/cleanup` runs daily (04:30 UTC, same secret). It deletes the

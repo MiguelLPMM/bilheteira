@@ -78,6 +78,9 @@ export default async function AdminPage() {
           <Link href="/admin/people" className={`${cls.ghost} border border-border`}>
             {m.admin.people} →
           </Link>
+          <Link href="/admin/gmail" className={`${cls.ghost} ml-2 border border-border`}>
+            {m.gmail.link} →
+          </Link>
         </Section>
       )}
     </Page>

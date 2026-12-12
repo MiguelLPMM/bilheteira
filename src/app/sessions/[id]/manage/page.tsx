@@ -116,7 +116,7 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
   const endsAt = s.ends_at ? new Date(s.ends_at) : null;
 
   return (
-    <Page title={s.film_title} back={<Link href="/" className="text-sm text-muted hover:underline">← {m.nav.home}</Link>}>
+    <Page title={s.film_title} back={<Link href={`/sessions/${id}`} className="text-sm text-muted hover:underline">← {m.session.backToSession}</Link>}>
       <Section title={m.session.details}>
         <div className={`${cls.card} space-y-1`}>
           {s.film_format && <p className={cls.muted}>{s.film_format}</p>}

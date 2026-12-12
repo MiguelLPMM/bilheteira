@@ -8,19 +8,8 @@ import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/messages";
 import { formatPrice, formatSessionTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
-import { buildTicketsPdf } from "@/lib/tickets/pdf";
-import { parseNosPdf } from "@/lib/tickets/parse";
-import { sortTickets } from "@/lib/tickets/group";
-import { screeningTimes } from "@/lib/tickets/time";
-import type { ScreeningInfo, Ticket } from "@/lib/tickets/types";
-import { loadPdfjs, pdfToPngBlob } from "@/lib/tickets/browser";
 import { isNosUrl } from "./nos-url";
-
-interface SourcePdf {
-  name: string;
-  sha256: string;
-  bytes: Uint8Array;
-}
+import { readTicketPdfs, saveTickets, seatKey, type ScreeningTickets } from "./save-tickets";
 
 interface Target {
   id: string;
@@ -29,24 +18,12 @@ interface Target {
   starts_at: string;
 }
 
-type Prepared = {
-  files: SourcePdf[];
-  screening: ScreeningInfo;
-  startsAt: Date;
-  endsAt: Date | null;
-  tickets: Ticket[];
+type Prepared = ScreeningTickets & {
   alreadyHere: number;
   elsewhere: { id: string; label: string }[];
   hidden: boolean;
   sameScreening: { id: string; label: string }[];
 };
-
-const seatKey = (t: { row: string; seat: number }) => `${t.row}-${t.seat}`;
-
-async function sha256(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 /**
  * Upload NOS ticket PDFs: creates a new session (no `target`) or adds to an existing one.
@@ -70,32 +47,16 @@ export function TicketUpload({ groups, target }: { groups: { id: string; name: s
     setPrep(null);
     setBusy(m.session.reading);
     try {
-      const pdfjs = await loadPdfjs();
-      const files: SourcePdf[] = [];
-      const parsed: { screening: ScreeningInfo; tickets: Ticket[] }[] = [];
-      const errs: string[] = [];
-      for (const f of list) {
-        const bytes = new Uint8Array(await f.arrayBuffer());
-        const hash = await sha256(bytes);
-        if (files.some((x) => x.sha256 === hash)) continue; // same file twice
-        try {
-          const p = await parseNosPdf(pdfjs, bytes.slice(), hash);
-          files.push({ name: f.name, sha256: hash, bytes });
-          parsed.push(p);
-        } catch {
-          errs.push(fmt(m.session.notNos, { file: f.name }));
-        }
-      }
+      const inputs = await Promise.all(list.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
+      const { screenings, rejected } = await readTicketPdfs(inputs);
+      const errs = rejected.map((file) => fmt(m.session.notNos, { file }));
       setErrors(errs);
-      if (!parsed.length) return;
-
-      const key = (s: ScreeningInfo) => [s.cinema, s.title, s.date, s.startTime].join("|");
-      if (new Set(parsed.map((p) => key(p.screening))).size > 1) {
+      if (!screenings.length) return;
+      if (screenings.length > 1) {
         setErrors([...errs, m.session.differentScreenings]);
         return;
       }
-      const screening = parsed[0].screening;
-      const { startsAt, endsAt } = screeningTimes(screening);
+      const { files, screening, startsAt, endsAt, tickets } = screenings[0];
       if (
         target &&
         (target.cinema !== screening.cinema ||
@@ -105,11 +66,6 @@ export function TicketUpload({ groups, target }: { groups: { id: string; name: s
         setErrors([...errs, m.session.wrongSession]);
         return;
       }
-
-      // One entry per seat (the same ticket can come in two PDFs).
-      const bySeat = new Map<string, Ticket>();
-      for (const t of parsed.flatMap((p) => p.tickets)) if (!bySeat.has(seatKey(t))) bySeat.set(seatKey(t), t);
-      const tickets = sortTickets([...bySeat.values()]);
 
       // Already uploaded somewhere?
       const supabase = createClient();
@@ -165,75 +121,11 @@ export function TicketUpload({ groups, target }: { groups: { id: string; name: s
     const total = prep.tickets.length;
     setBusy(fmt(m.session.progress, { done: 0, total }));
     try {
-      let sid = target?.id ?? joinExisting;
-      if (!sid) {
-        const { data, error } = await supabase.rpc("create_session", {
-          p_session: {
-            film_title: prep.screening.title,
-            film_format: prep.screening.format,
-            cinema: prep.screening.cinema,
-            room: prep.screening.room,
-            starts_at: prep.startsAt.toISOString(),
-            ends_at: prep.endsAt?.toISOString() ?? null,
-            nos_url: nos || null,
-          },
-          p_group_ids: groupIds,
-        });
-        if (error || !data) throw error ?? new Error("create_session");
-        sid = data;
-      }
-
-      const { data: added, error: addError } = await supabase.rpc("add_session_tickets", {
-        p_session_id: sid,
-        p_files: prep.files.map((f) => ({ sha256: f.sha256 })),
-        p_tickets: prep.tickets.map((t) => ({
-          nos_uuid: t.uuid,
-          row: t.row,
-          seat: t.seat,
-          ticket_type: t.ticketType,
-          price_cents: t.priceCents,
-          page: t.page,
-          top: t.top,
-          sha256: t.sourceId,
-        })),
+      const sid = await saveTickets(supabase, prep, {
+        sessionId: target?.id ?? joinExisting,
+        create: { groupIds, nosUrl: nos },
+        onProgress: (done) => setBusy(fmt(m.session.progress, { done, total })),
       });
-      if (addError || !added) throw addError ?? new Error("add_session_tickets");
-      const result = added as {
-        files: { sha256: string; storage_path: string }[];
-        tickets: { row: string; seat: number; id: string; pdf_path: string | null; png_path: string | null }[];
-      };
-
-      // Originals (kept so tickets can be cut again later).
-      for (const f of result.files) {
-        const src = prep.files.find((x) => x.sha256 === f.sha256)!;
-        const { error } = await supabase.storage
-          .from("originals")
-          .upload(f.storage_path, new Blob([src.bytes as BlobPart], { type: "application/pdf" }), { upsert: true });
-        if (error) throw error;
-      }
-
-      // One PDF + PNG per seat.
-      const sources = new Map(prep.files.map((f) => [f.sha256, f.bytes]));
-      const bySeat = new Map(prep.tickets.map((t) => [seatKey(t), t]));
-      let done = 0;
-      for (const row of result.tickets) {
-        const t = bySeat.get(seatKey(row));
-        if (t && (!row.pdf_path || !row.png_path)) {
-          const pdf = await buildTicketsPdf([t], sources);
-          const png = await pdfToPngBlob(pdf);
-          const pdfPath = `${sid}/${row.id}.pdf`;
-          const pngPath = `${sid}/${row.id}.png`;
-          const up1 = await supabase.storage
-            .from("tickets")
-            .upload(pdfPath, new Blob([pdf as BlobPart], { type: "application/pdf" }), { upsert: true });
-          if (up1.error) throw up1.error;
-          const up2 = await supabase.storage.from("tickets").upload(pngPath, png, { upsert: true, contentType: "image/png" });
-          if (up2.error) throw up2.error;
-          const { error } = await supabase.from("tickets").update({ pdf_path: pdfPath, png_path: pngPath }).eq("id", row.id);
-          if (error) throw error;
-        }
-        setBusy(fmt(m.session.progress, { done: ++done, total }));
-      }
       router.push(`/sessions/${sid}/manage`);
       router.refresh();
     } catch (e) {
