@@ -26,11 +26,33 @@ const GROUPS_KEY = "gmail-import-groups";
 const nowMs = () => Date.now();
 const isOver = (p: ScreeningTickets) => (p.endsAt ?? p.startsAt).getTime() < nowMs();
 
+/** Runs `run` over items, `size` at a time; the first error stops every worker. */
 async function pool<T>(items: T[], size: number, run: (item: T) => Promise<void>) {
   const queue = [...items];
+  let failed = false;
   await Promise.all(Array.from({ length: Math.min(size, queue.length) }, async () => {
-    while (queue.length) await run(queue.shift()!);
+    while (queue.length && !failed) {
+      try {
+        await run(queue.shift()!);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
+    }
   }));
+}
+
+/** Gmail answers 429 (too many requests) or 5xx now and then: wait and try again. */
+async function withRetry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const retry = e instanceof GmailError && (e.status === 429 || e.status >= 500);
+      if (!retry || i >= tries - 1) throw e;
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
+    }
+  }
 }
 
 /** Site-admin tool: find NOS ticket emails in Gmail and turn them into sessions. */
@@ -89,9 +111,16 @@ export function GmailImport({ clientId, groups }: { clientId: string; groups: { 
 
       const inputs: { name: string; bytes: Uint8Array; gmailMessageId: string }[] = [];
       let done = 0;
+      let unread = 0;
       setBusy(fmt(t.downloading, { done, total: todo.length }));
-      await pool(todo, 4, async (id) => {
-        for (const pdf of await messagePdfs(token, id)) inputs.push({ ...pdf, gmailMessageId: id });
+      await pool(todo, 3, async (id) => {
+        try {
+          for (const pdf of await withRetry(() => messagePdfs(token, id))) inputs.push({ ...pdf, gmailMessageId: id });
+        } catch (e) {
+          if (e instanceof GmailError && e.status === 401) throw e; // token expired: stop
+          console.warn("gmail message skipped", id, e);
+          unread++; // one bad email doesn't stop the rest; it's tried again next search
+        }
         setBusy(fmt(t.downloading, { done: ++done, total: todo.length }));
       });
 
@@ -126,9 +155,9 @@ export function GmailImport({ clientId, groups }: { clientId: string; groups: { 
       out.sort((a, b) => b.prep.startsAt.getTime() - a.prep.startsAt.getTime());
       setRows(out);
       setSummary(
-        out.some((r) => r.selected)
+        (out.some((r) => r.selected)
           ? fmt(t.found, { emails: todo.length, sessions: out.length, skipped: known.size })
-          : t.nothing,
+          : t.nothing) + (unread ? ` ${fmt(t.unread, { n: unread })}` : ""),
       );
     } catch (e) {
       fail(e);
