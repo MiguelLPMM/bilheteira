@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { AdminError, AdminResult } from "@/app/admin/actions";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
+import { findPosters, isTmdbPoster, type PosterOption, tmdbConfigured } from "@/lib/tmdb";
 import { isNosUrl } from "./nos-url";
 
 type Visibility = Database["public"]["Enums"]["visibility_level"];
@@ -250,5 +251,31 @@ export async function mergeProfiles(guestId: string, intoId: string): Promise<Se
   const supabase = await createClient();
   const { error } = await supabase.rpc("merge_profiles", { p_from: guestId, p_into: intoId });
   refreshPeople(intoId);
+  return fail(error);
+}
+
+/** Poster options from TMDB for a title (hosts). */
+export async function searchPosters(
+  sessionId: string,
+  query: string,
+): Promise<{ ok: true; options: PosterOption[] } | { ok: false; error: "forbidden" | "noToken" | "generic" }> {
+  if (!(await isHost(sessionId))) return { ok: false, error: "forbidden" };
+  if (!tmdbConfigured()) return { ok: false, error: "noToken" };
+  const q = query.trim().slice(0, 100);
+  if (!q) return { ok: true, options: [] };
+  try {
+    return { ok: true, options: await findPosters(q) };
+  } catch {
+    return { ok: false, error: "generic" };
+  }
+}
+
+/** Choose the session's poster (a TMDB image) or clear it. */
+export async function setPoster(sessionId: string, url: string | null): Promise<SessionResult> {
+  if (!(await isHost(sessionId))) return { ok: false, error: "forbidden" };
+  if (url !== null && !isTmdbPoster(url)) return { ok: false, error: "invalid" };
+  const supabase = await createClient();
+  const { error } = await supabase.from("sessions").update({ poster_url: url }).eq("id", sessionId);
+  refresh(sessionId);
   return fail(error);
 }

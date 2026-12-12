@@ -13,7 +13,9 @@ import { addHost, deleteSession, linkSessionGroup, removeHost, setSessionGroup }
 import { NOS_FILMS_URL } from "../../nos-url";
 import { SessionSettingsForm } from "../../session-forms";
 import { GuestActions, ListEditor, SeatSwap } from "../../session-list";
+import { PosterPicker } from "../../poster-picker";
 import { TicketUpload } from "../../ticket-upload";
+import { AccessLog } from "./access-log";
 
 export default async function ManageSessionPage({ params }: PageProps<"/sessions/[id]/manage">) {
   const { id } = await params;
@@ -124,6 +126,10 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
             {m.session.buyMore} ↗
           </a>
         </div>
+      </Section>
+
+      <Section title={m.poster.title} help={m.poster.help}>
+        <PosterPicker sessionId={id} title={s.film_title} current={s.poster_url} />
       </Section>
 
       <Section title={`${fmt(m.session.seatsCount, { n: seats.length })} · ${formatPrice(total, locale)}`}>
@@ -245,6 +251,10 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
           action={addHost.bind(null, id)}
           label={m.session.addCoHost}
         />
+      </Section>
+
+      <Section title={m.accessLog.title} help={m.accessLog.help}>
+        <AccessLog supabase={supabase} sessionId={id} m={m} locale={locale} />
       </Section>
 
       <Section title={m.session.deleteSession}>

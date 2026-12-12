@@ -148,6 +148,33 @@ export type Database = {
           },
         ]
       }
+      calendar_tokens: {
+        Row: {
+          created_at: string
+          profile_id: string
+          token: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          profile_id: string
+          token?: string
+        }
+        Update: {
+          created_at?: string
+          profile_id?: string
+          token?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "calendar_tokens_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       group_members: {
         Row: {
           created_at: string
@@ -1223,6 +1250,7 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      my_calendar_token: { Args: Record<PropertyKey, never>; Returns: string }
       my_seats: {
         Args: { p_session_ids: string[] }
         Returns: {
@@ -1261,6 +1289,10 @@ export type Database = {
       request_removal: { Args: { p_id: string; p_kind: string }; Returns: Json }
       request_swap: {
         Args: { p_my_ticket: string; p_their_ticket: string }
+        Returns: string
+      }
+      reset_calendar_token: {
+        Args: Record<PropertyKey, never>
         Returns: string
       }
       respond_swap: {

@@ -42,7 +42,7 @@ export default async function Home() {
     getLocale(),
     supabase
       .from("sessions")
-      .select("id, film_title, film_format, cinema, room, starts_at, ends_at")
+      .select("id, film_title, film_format, cinema, room, starts_at, ends_at, poster_url")
       .gte("starts_at", since)
       .order("starts_at")
       .limit(50),
@@ -68,7 +68,11 @@ export default async function Home() {
       {/* The whole card opens the session; "Gerir" sits above the link. */}
       <Link href={`/sessions/${c.id}`} className="absolute inset-0 rounded-lg" aria-label={c.film_title} />
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-0.5">
+        {c.poster_url && (
+          // eslint-disable-next-line @next/next/no-img-element -- TMDB image, already sized
+          <img src={c.poster_url} alt="" className="w-14 shrink-0 rounded" loading="lazy" />
+        )}
+        <div className="min-w-0 flex-1 space-y-0.5">
           <p className="font-semibold">{c.film_title}</p>
           {c.film_format && <p className="text-xs text-muted">{c.film_format}</p>}
           <p className={cls.muted}>{c.cinema}{c.room ? ` · ${c.room}` : ""}</p>

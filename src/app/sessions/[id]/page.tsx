@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Countdown } from "@/components/countdown";
@@ -5,6 +6,8 @@ import { Page, Section, cls } from "@/components/ui";
 import { fmt } from "@/i18n/messages";
 import { getLocale, getMessages } from "@/i18n/server";
 import { getCurrentUser } from "@/lib/auth";
+import { googleCalendarUrl } from "@/lib/calendar";
+import { sessionEvent } from "@/lib/session-event";
 import { displayNames } from "@/lib/display-names";
 import { formatSessionTime } from "@/lib/format";
 import { seatGrid } from "@/lib/seat-grid";
@@ -20,7 +23,7 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
   const supabase = await createClient();
   const { data: s } = await supabase
     .from("sessions")
-    .select("id, film_title, film_format, cinema, room, starts_at, ends_at, nos_url, files_deleted_at")
+    .select("id, film_title, film_format, cinema, room, starts_at, ends_at, nos_url, files_deleted_at, poster_url")
     .eq("id", id)
     .maybeSingle();
 
@@ -113,6 +116,9 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
     };
   });
   const startMs = Date.parse(s.starts_at), endMs = s.ends_at ? Date.parse(s.ends_at) : null;
+  const h = await headers();
+  const pageUrl = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}/sessions/${id}`;
+  const googleUrl = googleCalendarUrl(sessionEvent(s, tickets, pageUrl));
   const showCheckIn = !!myAttendee && checkInOpen(startMs, endMs, nowMs());
   // Arrived here from the home page right before the session: show my ticket at once.
   const autoOpen = query.ticket === "1" && autoOpenWindow(startMs, endMs, nowMs());
@@ -121,6 +127,10 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
   return (
     <Page title={s.film_title} back={<Link href="/" className="text-sm text-muted hover:underline">← {m.nav.home}</Link>}>
       <div className={`${cls.card} space-y-1`}>
+        {s.poster_url && (
+          // eslint-disable-next-line @next/next/no-img-element -- TMDB image, already sized
+          <img src={s.poster_url} alt="" className="float-right ml-3 w-20 rounded-md sm:w-24" />
+        )}
         {s.film_format && <p className={cls.muted}>{s.film_format}</p>}
         <p>{s.cinema}{s.room ? ` · ${s.room}` : ""}</p>
         <p className="font-medium">{formatSessionTime(new Date(s.starts_at), s.ends_at ? new Date(s.ends_at) : null, locale)}</p>
@@ -129,10 +139,13 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
           <a href={s.nos_url ?? NOS_FILMS_URL} target="_blank" rel="noreferrer" className="text-sm underline">
             {m.session.buyMore} ↗
           </a>
+          <a href={`/sessions/${id}/calendar`} className="text-sm underline" download>{m.calendar.add}</a>
+          <a href={googleUrl} target="_blank" rel="noreferrer" className="text-sm underline">{m.calendar.google} ↗</a>
           {host.data && (
             <Link href={`/sessions/${id}/manage`} className={`${cls.ghost} border border-border`}>{m.session.manage}</Link>
           )}
         </div>
+        <div className="clear-both" />
         {showCheckIn && (
           <div className="pt-2">
             <CheckInButton sessionId={id} arrived={!!myAttendee?.checked_in_at} />

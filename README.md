@@ -20,7 +20,7 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 5     | User: sessions, countdown, tickets, swaps, check-in | done |
 | 6     | Timeline: auto-open, hiding at 08:00, history, cleanup | done    |
 | 7     | PWA: install, offline tickets, screen kept on      | done        |
-| 8     | Push notifications (8a done); calendar, posters, access log (8b) |   |
+| 8     | Push notifications, calendar, posters, access log  | done        |
 | 9+    | Gmail import, polish                               |             |
 
 ## Getting started
@@ -264,6 +264,20 @@ calls `POST /api/push/send` through `pg_net` (URL and secret from Supabase Vault
 (`push_subscriptions`, turned on per device in the profile) and forgets devices the push
 service no longer knows. Texts are in `src/lib/push/compose.ts` (Portuguese).
 
+**Calendar**: an event's location is just the cinema (maps find the place by name); the
+notes have the room and the group's seats as ranges, not who sits where (`src/lib/session-event.ts`). The
+session page links to `/sessions/[id]/calendar` (one .ics event) and to a Google Calendar "add
+event" link. Each person also has a private feed, `/api/calendar/<token>.ics`, named "Cinema",
+with the sessions they're on the list of: subscribed once from the profile (Google link with
+`cid=`, `webcal://` for Apple), it keeps every session in that one calendar. The token lives in
+`calendar_tokens` (no policies; `my_calendar_token`, `reset_calendar_token`).
+
+**Posters** come from TMDB (`src/lib/tmdb.ts`, needs `TMDB_READ_TOKEN`): on the manage page
+hosts get the results for the title (whole title, then each part of NOS's "Original -
+Português") and pick one, search another name, or remove it. Shown on home cards and the
+session page. **Access log**: the manage page lists who viewed, downloaded, copied, shared or
+saved offline which ticket, newest first.
+
 **App (PWA)**: `src/app/manifest.ts` + icons in `public/icons` make it installable (the home
 page shows an "Instalar" button where the browser offers one, and Safari instructions on
 iPhone). `public/sw.js` only handles page loads: with no network it shows `public/offline.html`.
@@ -288,6 +302,8 @@ those tickets on white. The ticket viewer and the offline page keep the screen o
 - **Push:** set `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`
   (generate the keys with `npx web-push generate-vapid-keys`), and in Supabase Vault
   `app_url` (production URL) and `cron_secret` (same as `CRON_SECRET`).
+- **Posters:** a free TMDB account → Settings → API → "API Read Access Token" in
+  `TMDB_READ_TOKEN`.
 - **File cleanup:** `GET /api/cleanup` runs daily (04:30 UTC, same secret). It deletes the
   ticket and original PDFs of sessions that started more than 7 days ago, unless the session
   has "keep files" on (`src/lib/cleanup.ts`). The session, list and seats stay as history.

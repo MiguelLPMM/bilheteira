@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { CalendarFeed } from "./calendar-feed";
 import { PushToggle } from "./push-toggle";
 import { ReminderForm } from "./reminder-form";
 import { getMessages } from "@/i18n/server";
@@ -41,7 +43,12 @@ export default async function ProfilePage() {
       .order("created_at", { ascending: false }),
   ]);
 
-  const reminder = await reminderInfo(supabase, id);
+  const [reminder, { data: calendarToken }, h] = await Promise.all([
+    reminderInfo(supabase, id),
+    supabase.rpc("my_calendar_token"),
+    headers(),
+  ]);
+  const host = h.get("host") ?? "";
   const myGroups = (groups.data ?? []).flatMap((g) => (g.group ? [{ id: g.group.id, name: g.group.name }] : []));
   const groupNames = (ids: string[]) =>
     ids.map((g) => myGroups.find((x) => x.id === g)?.name ?? m.profile.otherGroup).join(", ");
@@ -171,6 +178,10 @@ export default async function ProfilePage() {
       <Section title={m.push.title} help={m.push.help}>
         <PushToggle />
         <ReminderForm initial={reminder.minutes} next={reminder.next} />
+      </Section>
+
+      <Section title={m.calendar.feedTitle} help={m.calendar.feedHelp}>
+        {calendarToken && <CalendarFeed host={host} initialToken={calendarToken} />}
       </Section>
 
       <Section title={m.profile.password} help={fmt(m.profile.passwordHelp, { email: user.email ?? "" })}>

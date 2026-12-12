@@ -53,3 +53,12 @@ export async function setReminderMinutes(minutes: number): Promise<Result> {
   const { error } = await supabase.rpc("set_reminder_minutes", { p_minutes: minutes });
   return error ? { ok: false, error: "generic" } : { ok: true };
 }
+
+/** A new secret link for my calendar feed (the old one stops working). */
+export async function resetCalendarToken(): Promise<{ ok: true; token: string } | { ok: false }> {
+  const user = await getCurrentUser();
+  if (!user?.profile) return { ok: false };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("reset_calendar_token");
+  return error || !data ? { ok: false } : { ok: true, token: data };
+}
