@@ -267,7 +267,17 @@ the removal-request count), and Privacy / Terms at the bottom (the page footer w
 links is only for visitors who aren't logged in); my name opens Profile and Log out; language
 and theme stay in the header. The home page shows my next session, my other upcoming ones
 (I'm on their lists), then other sessions I can see; each card names its groups above my
-seats, then the history link. A session page opened from the history or a group page goes back there (`?from=`).
+seats, then the history link. A session page opened from the Sessions page, the history or a group page goes back there
+(`?from=`, kept through the manage page).
+
+**Session lists**: `/sessions` (my sessions, upcoming and past; the menu's "Sessions") and
+`/history` (those that left the home page) share `SessionBrowser`
+(`src/components/session-browser.tsx`, rows from `src/lib/session-rows.ts`). "My" sessions
+are the ones I'm on the list of (outlined in the grid) plus the ones I look after
+(`my_hosted_sessions`: host, or admin of a group they're shared with, who fill the lists);
+site admins aren't given every session there. Year sections, newest or oldest first, list or
+poster grid, from icon buttons on the first year's line; the choice is kept in cookies so the
+server renders it. Cards and rows (home and group pages too) show how many tickets I can see.
 
 **Push notifications**: events write rows to `notifications` (an outbox) through database
 triggers: a seat given or taken (checked at commit, so a swap reads as one change), a swap

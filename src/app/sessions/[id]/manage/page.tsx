@@ -23,7 +23,7 @@ export default async function ManageSessionPage({ params, searchParams }: PagePr
   const { id } = await params;
   // Where the session page was opened from (history or a group), kept for its back link.
   const from = (await searchParams).from;
-  const fromQuery = typeof from === "string" && /^(history|group-[0-9a-f-]{36})$/i.test(from) ? `?from=${from}` : "";
+  const fromQuery = typeof from === "string" && /^(history|sessions|group-[0-9a-f-]{36})$/i.test(from) ? `?from=${from}` : "";
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=/sessions/${id}/manage`);
   const supabase = await createClient();

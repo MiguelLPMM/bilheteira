@@ -28,7 +28,7 @@ export function NavDrawer({ isAdmin, waiting }: { isAdmin: boolean; waiting: num
   }, [open]);
 
   const items = [
-    { href: "/", label: m.nav.sessions, active: pathname === "/" || pathname.startsWith("/sessions") || pathname === "/history" },
+    { href: "/sessions", label: m.nav.sessions, active: pathname.startsWith("/sessions") || pathname === "/history" },
     { href: "/groups", label: m.nav.groups, active: pathname.startsWith("/groups") },
     { href: "/profile", label: m.nav.profile, active: pathname.startsWith("/profile") },
     ...(isAdmin ? [{ href: "/admin", label: m.admin.nav, active: pathname.startsWith("/admin"), badge: waiting }] : []),
@@ -62,7 +62,7 @@ export function NavDrawer({ isAdmin, waiting }: { isAdmin: boolean; waiting: num
         inert={!open}
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <span className="font-bold tracking-tight">🎟️ {m.app.name}</span>
+          <Link href="/" className="font-bold tracking-tight" onClick={() => setOpen(false)}>🎟️ {m.app.name}</Link>
           <button type="button" className="rounded p-1 text-lg leading-none hover:bg-card" aria-label={m.nav.closeMenu} onClick={() => setOpen(false)}>
             ×
           </button>

@@ -52,12 +52,15 @@ export default async function Home() {
   const now = nowMs();
   const list = (sessions ?? []).filter((s) => now < hiddenFrom(Date.parse(s.starts_at), s.ends_at ? Date.parse(s.ends_at) : null));
   const ids = list.map((s) => s.id);
-  const [hosting, { data: seats }, { data: links }] = await Promise.all([
+  const [hosting, { data: seats }, { data: links }, { data: visible }] = await Promise.all([
     Promise.all(list.map(async (s) => (await supabase.rpc("is_host", { p_session_id: s.id })).data === true)),
     supabase.rpc("my_seats", { p_session_ids: ids }),
     // Which groups each session comes from (only groups I can see).
     ids.length ? supabase.from("session_groups").select("session_id, group:groups(name)").in("session_id", ids) : { data: [] },
+    // Tickets I can see in each session (what the session's settings let me see).
+    ids.length ? supabase.from("tickets").select("session_id").in("session_id", ids) : { data: [] },
   ]);
+  const ticketCount = (id: string) => (visible ?? []).filter((t) => t.session_id === id).length;
   const groupsOf = (id: string) =>
     (links ?? []).filter((l) => l.session_id === id).flatMap((l) => (l.group ? [l.group.name] : [])).sort((a, b) => a.localeCompare(b));
   const onList = new Set(mineIds ?? []);
@@ -89,6 +92,9 @@ export default async function Home() {
           {c.film_format && <p className="text-xs text-muted">{c.film_format}</p>}
           <p className={cls.muted}>{c.cinema}{c.room ? ` · ${c.room}` : ""}</p>
           <SessionTime startsAt={c.starts_at} endsAt={c.ends_at} locale={locale} className="text-sm" />
+          {ticketCount(c.id) > 0 && (
+            <p className="text-xs text-muted">{ticketCount(c.id) === 1 ? m.home.ticketsOne : fmt(m.home.ticketsMany, { n: ticketCount(c.id) })}</p>
+          )}
         </div>
         {(c.groups.length > 0 || c.seats.length > 0) && (
           <div className="shrink-0 space-y-2 text-right">

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Countdown } from "@/components/countdown";
 import { Page, Section, cls } from "@/components/ui";
+import { fmt } from "@/i18n/messages";
 import { getLocale, getMessages } from "@/i18n/server";
 import { getAdminContext } from "@/lib/admin";
 import { getCurrentUser } from "@/lib/auth";
@@ -30,6 +31,10 @@ export default async function GroupPage({ params }: PageProps<"/groups/[id]">) {
   const isPast = (s: (typeof sessions)[number]) => now >= hiddenFrom(Date.parse(s.starts_at), s.ends_at ? Date.parse(s.ends_at) : null);
   const upcoming = sessions.filter((s) => !isPast(s)).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   const past = sessions.filter(isPast).sort((a, b) => b.starts_at.localeCompare(a.starts_at)).slice(0, 50);
+  // Tickets I can see in each session (what the session's settings let me see).
+  const shownIds = [...upcoming, ...past].map((s) => s.id);
+  const { data: visible } = shownIds.length ? await supabase.from("tickets").select("session_id").in("session_id", shownIds) : { data: [] };
+  const ticketCount = (sid: string) => (visible ?? []).filter((t) => t.session_id === sid).length;
   const canManage = !!admin && (admin.isSiteAdmin || admin.groups.some((g) => g.id === id));
 
   const row = (s: (typeof sessions)[number], countdown: boolean) => (
@@ -42,7 +47,10 @@ export default async function GroupPage({ params }: PageProps<"/groups/[id]">) {
         <span className="min-w-0 flex-1">
           <span className="font-medium">{s.film_title}</span>
           <SessionTime startsAt={s.starts_at} endsAt={s.ends_at} locale={locale} className="text-sm text-muted" />
-          <span className="block text-sm text-muted">{s.cinema}{s.room ? ` · ${s.room}` : ""}</span>
+          <span className="block text-sm text-muted">
+            {s.cinema}{s.room ? ` · ${s.room}` : ""}
+            {ticketCount(s.id) > 0 && ` · ${ticketCount(s.id) === 1 ? m.home.ticketsOne : fmt(m.home.ticketsMany, { n: ticketCount(s.id) })}`}
+          </span>
           {countdown && <Countdown startsAt={s.starts_at} endsAt={s.ends_at} className="text-sm" />}
         </span>
       </Link>

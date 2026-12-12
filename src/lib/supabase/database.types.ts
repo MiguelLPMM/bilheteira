@@ -1259,6 +1259,10 @@ export type Database = {
         }
       }
       my_calendar_token: { Args: Record<PropertyKey, never>; Returns: string }
+      my_hosted_sessions: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       my_seats: {
         Args: { p_session_ids: string[] }
         Returns: {

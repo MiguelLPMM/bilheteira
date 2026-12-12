@@ -127,9 +127,10 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
   const from = typeof query.from === "string" ? query.from : "";
   const fromGroup = from.match(/^group-([0-9a-f-]{36})$/i)?.[1];
   // Passed on to the manage page, so coming back from it still knows where I came from.
-  const fromQuery = from === "history" || fromGroup ? `?from=${from}` : "";
+  const fromQuery = from === "history" || from === "sessions" || fromGroup ? `?from=${from}` : "";
   const back =
     from === "history" ? { href: "/history", label: m.history.title }
+    : from === "sessions" ? { href: "/sessions", label: m.nav.sessions }
     : fromGroup ? { href: `/groups/${fromGroup}`, label: m.nav.group }
     : { href: "/", label: m.nav.home };
 
