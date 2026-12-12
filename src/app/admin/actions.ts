@@ -159,14 +159,26 @@ export async function importPeople(
     last_name: clean(r.last_name ?? ""),
     emails: (r.emails ?? []).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_RE.test(e)),
     phones: (r.phones ?? []).map(clean).filter(Boolean),
-    nicknames: (r.nicknames ?? []).map(clean).filter(Boolean),
+    // A guest with only a display name still needs a nickname to be matched in lists.
+    nicknames: [...(r.nicknames ?? []).map(clean).filter(Boolean), ...(!r.first_name?.trim() && !r.last_name?.trim() && !(r.nicknames ?? []).length && r.display_name?.trim() ? [clean(r.display_name)] : [])],
   }));
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("import_people", { p_group_ids: groups, p_rows: payload });
   if (error) return fail(error) as { ok: false; error: AdminError };
+  const results = (data ?? []) as unknown as ImportResult[];
+  // Display names are set after the import (the person exists and is in the groups by then).
+  await Promise.all(
+    rows.map((r, i) => {
+      const name = clean(r.display_name ?? "");
+      const pid = results[i]?.profile_id;
+      return name && pid && results[i].status !== "error"
+        ? supabase.rpc("set_display_name", { p_profile_id: pid, p_name: name })
+        : null;
+    }),
+  );
   refresh();
   groups.forEach((g) => refresh(g));
-  return { ok: true, results: (data ?? []) as unknown as ImportResult[] };
+  return { ok: true, results };
 }
 
 export async function addContact(
@@ -269,6 +281,15 @@ export async function removeContact(profileId: string, kind: "email" | "phone", 
     .eq("id", id)
     .eq("profile_id", profileId);
   refresh(undefined, profileId);
+  return fail(error);
+}
+
+/** The name other people see (site admins, or admins of one of the person's groups). */
+export async function setDisplayName(profileId: string, name: string, groupId?: string): Promise<AdminResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_display_name", { p_profile_id: profileId, p_name: clean(name) });
+  refresh(groupId, profileId);
+  revalidatePath("/sessions/[id]", "page");
   return fail(error);
 }
 

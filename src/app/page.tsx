@@ -64,7 +64,7 @@ export default async function Home() {
   const jump = mine.find((c) => c.seats.length && autoOpenWindow(Date.parse(c.starts_at), c.ends_at ? Date.parse(c.ends_at) : null, now));
 
   const card = (c: (typeof cards)[number]) => (
-    <li key={c.id} className="relative rounded-lg border border-border bg-card p-4 transition-colors hover:border-accent">
+    <li key={c.id} className="relative rounded-lg border border-border bg-card p-4 transition hover:border-accent has-[>a:active]:scale-[0.98] has-[>a:active]:border-accent">
       {/* The whole card opens the session; "Gerir" sits above the link. */}
       <Link href={`/sessions/${c.id}`} className="absolute inset-0 rounded-lg" aria-label={c.film_title} />
       <div className="flex items-start justify-between gap-3">

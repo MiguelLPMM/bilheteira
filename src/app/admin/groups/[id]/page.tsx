@@ -6,9 +6,9 @@ import { getMessages } from "@/i18n/server";
 import { requireAdmin } from "@/lib/admin";
 import { personName } from "@/lib/match-names";
 import { createClient } from "@/lib/supabase/server";
-import { addContact, addNickname, removeMember, removeNickname, unshareContact } from "../../actions";
+import { addContact, addNickname, removeContact, removeMember, removeNickname, unshareContact } from "../../actions";
 import { GuestActions } from "../../../sessions/session-list";
-import { AddPersonForm, CsvImport, GroupSettingsForm, InlineAdd, RemoveButton, RoleSelect } from "../../admin-forms";
+import { AddPersonForm, CsvImport, DisplayNameForm, GroupSettingsForm, InlineAdd, RemoveButton, RoleSelect } from "../../admin-forms";
 import { RemovalRequests } from "../../removal-requests";
 
 export default async function GroupAdminPage({ params }: PageProps<"/admin/groups/[id]">) {
@@ -23,7 +23,7 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
 
   const { data: memberRows } = await supabase
     .from("group_members")
-    .select("role, profile:profiles(id, first_name, last_name, is_guest)")
+    .select("role, profile:profiles(id, first_name, last_name, is_guest, display_name)")
     .eq("group_id", id);
   const members = (memberRows ?? [])
     .filter((r) => r.profile)
@@ -84,6 +84,7 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
               <li key={p.id} className={cls.card}>
                 <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{name}</span>
+                    {p.display_name && p.display_name !== name && <span className="text-sm text-muted">“{p.display_name}”</span>}
                     {p.id === ctx.user.profile.id && <span className={cls.badge}>{m.admin.you}</span>}
                     {p.is_guest ? (
                       <span className={cls.badge}>{m.session.guestBadge}</span>
@@ -112,6 +113,11 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
 
                   {!p.is_guest && <p className="mt-2 text-xs text-muted">{m.admin.contactsScopeHelp}</p>}
                   <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1 sm:col-span-2">
+                      <h3 className="text-sm font-medium">{m.admin.displayName}</h3>
+                      <DisplayNameForm profileId={p.id} value={p.display_name} groupId={id} />
+                      <p className="text-xs text-muted">{m.admin.displayNameHelp}</p>
+                    </div>
                     {!p.is_guest && (<>
                     <div className="space-y-1">
                       <h3 className="text-sm font-medium">{m.admin.emails}</h3>
@@ -128,6 +134,13 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
                               />
                             ) : (
                               <NotSharedHere m={m} />
+                            )}
+                            {ctx.isSiteAdmin && (
+                              <RemoveButton
+                                action={removeContact.bind(null, p.id, "email", e.id)}
+                                confirmText={fmt(m.admin.confirmDeleteContact, { name: e.email })}
+                                label={m.admin.deleteContact}
+                              />
                             )}
                           </li>
                         ))}
@@ -153,6 +166,13 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
                               />
                             ) : (
                               <NotSharedHere m={m} />
+                            )}
+                            {ctx.isSiteAdmin && (
+                              <RemoveButton
+                                action={removeContact.bind(null, p.id, "phone", ph.id)}
+                                confirmText={fmt(m.admin.confirmDeleteContact, { name: ph.phone })}
+                                label={m.admin.deleteContact}
+                              />
                             )}
                           </li>
                         ))}

@@ -15,6 +15,7 @@ import {
   decideRemoval,
   importPeople,
   renamePerson,
+  setDisplayName,
   reviewEmail,
   setContactSharing,
   setMemberRole,
@@ -454,7 +455,7 @@ export function AddPersonForm({
   const [pending, start] = useTransition();
   const [chosen, setChosen] = useState(defaultGroups);
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ first: "", last: "", emails: "", phones: "", nicknames: "" });
+  const [f, setF] = useState({ first: "", last: "", display: "", emails: "", phones: "", nicknames: "" });
   const [error, setError] = useState("");
   const [results, setResults] = useState<ImportResult[] | null>(null);
 
@@ -488,11 +489,12 @@ export function AddPersonForm({
         const row: PersonRow = {
           first_name: f.first,
           last_name: f.last,
+          display_name: f.display,
           emails: splitList(f.emails),
           phones: splitList(f.phones),
           nicknames: splitList(f.nicknames),
         };
-        if (!row.first_name.trim() && !row.last_name.trim() && row.nicknames.length === 0) {
+        if (!row.first_name.trim() && !row.last_name.trim() && !row.display_name.trim() && row.nicknames.length === 0) {
           return setError(m.admin.nameOrNickname);
         }
         start(async () => {
@@ -502,7 +504,7 @@ export function AddPersonForm({
           if (res?.status === "error") return setError(m.admin.errorGeneric + (res.error ? ` (${res.error})` : ""));
           setError("");
           setResults(r.results);
-          setF({ first: "", last: "", emails: "", phones: "", nicknames: "" });
+          setF({ first: "", last: "", display: "", emails: "", phones: "", nicknames: "" });
           setOpen(false);
         });
       }}
@@ -512,6 +514,7 @@ export function AddPersonForm({
         {field("first", m.admin.firstName)}
         {field("last", m.admin.lastName)}
       </div>
+      {field("display", m.admin.displayName)}
       {field("emails", m.admin.emails)}
       {field("phones", m.admin.phones)}
       {field("nicknames", m.admin.nicknames)}
@@ -588,6 +591,7 @@ export function CsvImport({
                   <tr>
                     <th className="py-1 pr-2">{m.admin.firstName}</th>
                     <th className="py-1 pr-2">{m.admin.lastName}</th>
+                    <th className="py-1 pr-2">{m.admin.displayName}</th>
                     <th className="py-1 pr-2">{m.admin.emails}</th>
                     <th className="py-1 pr-2">{m.admin.phones}</th>
                     <th className="py-1">{m.admin.nicknames}</th>
@@ -605,6 +609,7 @@ export function CsvImport({
                           )}
                         </td>
                         <td className="py-1 pr-2">{r.last_name}</td>
+                        <td className="py-1 pr-2">{r.display_name}</td>
                         <td className="py-1 pr-2 break-all">{r.emails.join(", ")}</td>
                         <td className="py-1 pr-2">{r.phones.join(", ")}</td>
                         <td className="py-1">
@@ -678,6 +683,34 @@ export function RenameForm({ profileId, firstName, lastName }: { profileId: stri
         <button className={cls.button} disabled={pending}>{m.admin.save}</button>
         <Feedback error={error} success={success} />
       </div>
+    </form>
+  );
+}
+
+/** The one name other people see; empty falls back to first + last name. */
+export function DisplayNameForm({ profileId, value, groupId }: { profileId: string; value: string | null; groupId?: string }) {
+  const { m, pending, error, success, run } = useAction();
+  const [name, setName] = useState(value ?? "");
+  return (
+    <form
+      className="space-y-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => setDisplayName(profileId, name, groupId), undefined, m.admin.saved);
+      }}
+    >
+      <div className="flex gap-2">
+        <input
+          className={cls.input}
+          value={name}
+          maxLength={40}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={m.admin.displayNamePlaceholder}
+          aria-label={m.admin.displayName}
+        />
+        <button className={cls.button} disabled={pending || name.trim() === (value ?? "")}>{m.admin.save}</button>
+      </div>
+      <Feedback error={error} success={success} />
     </form>
   );
 }

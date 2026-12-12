@@ -1,13 +1,16 @@
 /** Reading a people list exported from Excel/Sheets as CSV.
  *
  *  Columns (any order, Portuguese or English names, case and accents ignored):
- *    first name · last name (or a single "full name" column) · emails · phones · nicknames
+ *    first name · last name (or a single "full name" column) · display name · emails · phones ·
+ *    nicknames
  *  Several values in one cell are separated by "|" (or by "," / ";" when that is not the
  *  column separator). Portuguese Excel uses ";" between columns; that is detected. */
 
 export interface PersonRow {
   first_name: string;
   last_name: string;
+  /** The one name other people see (optional; else first + last name). */
+  display_name: string;
   emails: string[];
   phones: string[];
   nicknames: string[];
@@ -26,6 +29,7 @@ const ALIASES: Record<Field, string[]> = {
   first_name: ["first_name", "first name", "first", "firstname", "nome", "primeiro nome", "primeiro_nome", "name_first"],
   last_name: ["last_name", "last name", "last", "lastname", "surname", "apelido", "ultimo nome", "sobrenome", "apelidos"],
   full_name: ["full_name", "full name", "name", "nome completo", "nome_completo"],
+  display_name: ["display_name", "display name", "shown name", "nome mostrado", "nome a mostrar", "nome de apresentacao", "nome visivel"],
   emails: ["email", "emails", "e-mail", "e-mails", "mail"],
   phones: ["phone", "phones", "telefone", "telefones", "telemovel", "telemoveis", "tlm", "numero", "contacto"],
   nicknames: ["nickname", "nicknames", "alcunha", "alcunhas", "alternative names", "outros nomes", "nomes alternativos"],
@@ -89,7 +93,7 @@ export function parsePeopleCsv(text: string): ParsedPeople {
   const problems: ParsedPeople["problems"] = [];
   body.forEach((cells, i) => {
     const line = i + 2; // header is line 1
-    const row: PersonRow = { first_name: "", last_name: "", emails: [], phones: [], nicknames: [] };
+    const row: PersonRow = { first_name: "", last_name: "", display_name: "", emails: [], phones: [], nicknames: [] };
     fields.forEach((f, j) => {
       const v = (cells[j] ?? "").trim();
       if (!f || !v) return;
@@ -97,12 +101,12 @@ export function parsePeopleCsv(text: string): ParsedPeople {
         const [first, ...rest] = v.split(/\s+/);
         row.first_name ||= first;
         row.last_name ||= rest.join(" ");
-      } else if (f === "first_name" || f === "last_name") row[f] = v.replace(/\s+/g, " ");
+      } else if (f === "first_name" || f === "last_name" || f === "display_name") row[f] = v.replace(/\s+/g, " ");
       else row[f].push(...split(v));
     });
     row.emails = row.emails.map((e) => e.toLowerCase());
     // Without first AND last name the person becomes a guest; with nothing at all it's a problem.
-    if (!row.first_name && !row.last_name && row.nicknames.length === 0) problems.push({ line, problem: "name" });
+    if (!row.first_name && !row.last_name && !row.display_name && row.nicknames.length === 0) problems.push({ line, problem: "name" });
     for (const e of row.emails) if (!EMAIL_RE.test(e)) problems.push({ line, problem: "email", value: e });
     rows.push(row);
   });

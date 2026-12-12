@@ -17,7 +17,7 @@ export default async function PeopleAdminPage({ searchParams }: PageProps<"/admi
   const { data } = await supabase
     .from("profiles")
     .select(
-      "id, first_name, last_name, is_guest, profile_emails!profile_emails_profile_id_fkey(email), profile_nicknames(nickname), group_members(group:groups(name))",
+      "id, first_name, last_name, is_guest, display_name, profile_emails!profile_emails_profile_id_fkey(email), profile_nicknames(nickname, created_at), group_members(group:groups(name))",
     )
     .order("first_name")
     .order("last_name");
@@ -27,6 +27,7 @@ export default async function PeopleAdminPage({ searchParams }: PageProps<"/admi
     const hay = [
       `${p.first_name} ${p.last_name}`,
       ...p.profile_emails.map((e) => e.email),
+      p.display_name ?? "",
       ...p.profile_nicknames.map((n) => n.nickname),
     ];
     return hay.some((h) => normalize(h).includes(query));
@@ -55,20 +56,38 @@ export default async function PeopleAdminPage({ searchParams }: PageProps<"/admi
         {people.length === 0 ? (
           <p className={cls.muted}>{m.admin.noPeople}</p>
         ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border">
-            {people.map((p) => {
-              const groups = p.group_members.map((g) => g.group?.name).filter(Boolean);
-              return (
-                <li key={p.id}>
-                  <Link href={`/admin/people/${p.id}`} className="flex flex-wrap items-baseline gap-x-3 px-4 py-2 hover:bg-card">
-                    <span className="font-medium">{personName(p.first_name, p.last_name, p.profile_nicknames.map((n) => n.nickname))}</span>
-                    {p.is_guest && <span className={cls.badge}>{m.session.guestBadge}</span>}
-                    <span className="text-xs text-muted">{groups.length ? groups.join(", ") : m.admin.noGroup}</span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="overflow-x-auto rounded-lg border border-border">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-card text-xs text-muted">
+                <tr>
+                  <th className="px-3 py-2">{m.admin.personName}</th>
+                  <th className="px-3 py-2">{m.admin.displayName}</th>
+                  <th className="px-3 py-2">{m.admin.nicknames}</th>
+                  <th className="px-3 py-2">{m.admin.groupsOf}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {people.map((p) => {
+                  const groups = p.group_members.map((g) => g.group?.name).filter(Boolean);
+                  const nicks = [...p.profile_nicknames].sort((a, b) => a.created_at.localeCompare(b.created_at)).map((n) => n.nickname);
+                  return (
+                    // The whole row opens the person (the link stretches over it).
+                    <tr key={p.id} className="relative align-top hover:bg-card">
+                      <td className="px-3 py-2">
+                        <Link href={`/admin/people/${p.id}`} className="font-medium after:absolute after:inset-0 after:content-['']">
+                          {personName(p.first_name, p.last_name, nicks)}
+                        </Link>
+                        {p.is_guest && <span className={`${cls.badge} ml-1`}>{m.session.guestBadge}</span>}
+                      </td>
+                      <td className="px-3 py-2">{p.display_name ?? <span className="text-muted">—</span>}</td>
+                      <td className="px-3 py-2 text-muted">{nicks.join(", ")}</td>
+                      <td className="px-3 py-2 text-xs text-muted">{groups.length ? groups.join(", ") : m.admin.noGroup}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
         <AddPersonForm groups={ctx.groups} defaultGroups={[]} allowNone />
       </Section>

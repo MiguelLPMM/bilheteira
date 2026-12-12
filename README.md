@@ -58,7 +58,8 @@ for a custom selection, copy to clipboard and share. It returns 404 in productio
 | `src/app/layout.tsx`      | Root layout: language, theme, header, footer. `instant = false`: pages depend on the visitor |
 | `src/app/login/`          | Login: Google, 6-digit email code, or password |
 | `src/app/auth/`           | Google sign-in callback, logout |
-| `src/app/profile/`        | Own profile: see data, add emails (verified with a code), phones, nicknames, set a password |
+| `src/app/profile/`        | Own profile: see data, add emails (verified with a code), phones, set a password (nicknames are admin-only) |
+| `src/app/groups/[id]/`    | A group as a member sees it: its upcoming and past sessions I may see ("Gerir grupo" for admins) |
 | `src/app/admin/`          | Admin: groups (settings, members, roles, contacts, group nicknames, add person, CSV import) and, for site admins, all people |
 | `src/app/sessions/`       | New session from NOS PDFs (`new/`), session management (`[id]/manage/`): tickets, add PDFs, NOS link, groups, hosts, visibility, delete |
 | `src/lib/format.ts`       | Session date/time (both days written out when it runs past midnight) and prices |
@@ -143,7 +144,11 @@ migration that has already been applied; add a new one.
   people on the list — as a level: `none` < `session` < `seats` < `full` (full adds the list).
 - *Ticket files* (PDF/PNG) open for hosts, and for people on the list according to the list's
   ticket access: `all`, `own`, or `own_plus` (own + granted).
-- A *profile* (name, nicknames) is visible to people who share a group or a session.
+- A *profile* (name) is visible to people who share a group or a session. Everyone else sees
+  one *display name* per person, the same everywhere: `profiles.display_name` (set by site
+  admins or admins of the person's groups, `set_display_name`), else first + last name
+  (`display_names` RPC). *Nicknames* are only an admin tool for matching names in lists (the
+  display name also counts there); people don't see or add their own.
 - *Contacts* (emails, phones) are shared per group (`shared_with`). The person and site
   admins see them all. Through a group, only contacts shared with that group are seen: by its
   admins, and by its members if the group allows it (`groups.contacts_visible_to_members`, off
@@ -262,7 +267,9 @@ those tickets on white. The ticket viewer and the offline page keep the screen o
 ## Deployment
 
 - **Vercel** builds from GitHub. Set the variables from `.env.example` under
-  Project → Settings → Environment Variables.
+  Project → Settings → Environment Variables. Functions run in Paris (`cdg1` in
+  `vercel.json`), next to the Supabase project (eu-west-3): every page makes several
+  database round trips, so the two must be in the same region.
 - **Keep-alive:** `vercel.json` schedules `GET /api/keep-alive` daily (06:00 UTC). It
   queries Supabase so the free project is never paused for inactivity. It needs
   `CRON_SECRET`, which Vercel sends as a Bearer token.

@@ -26,14 +26,9 @@ export default async function ProfilePage() {
 
   const supabase = await createClient();
   const id = user.profile.id;
-  const [emails, phones, nicknames, groups, removals] = await Promise.all([
+  const [emails, phones, groups, removals] = await Promise.all([
     supabase.from("profile_emails").select("id, email, verified, pending, shared_with, adder:profiles!profile_emails_added_by_fkey(first_name, last_name)").eq("profile_id", id).order("created_at"),
     supabase.from("profile_phones").select("id, phone, shared_with").eq("profile_id", id).order("created_at"),
-    supabase
-      .from("profile_nicknames")
-      .select("id, nickname, group:groups(name)")
-      .eq("profile_id", id)
-      .order("created_at"),
     supabase.from("group_members").select("role, group:groups(id, name)").eq("profile_id", id),
     // My removal requests: open ones, and recent closed ones (to say if a group refused).
     supabase
@@ -160,28 +155,11 @@ export default async function ProfilePage() {
         <AddSimple kind="phone" />
       </Section>
 
-      <Section title={m.profile.nicknames} help={m.profile.nicknamesHelp}>
-        <List
-          empty={m.profile.none}
-          items={(nicknames.data ?? []).map((n) => {
-            const r = removal("nickname", n.id, n.nickname);
-            return {
-              key: n.id,
-              label: n.nickname,
-              note: n.group ? fmt(m.profile.groupOnly, { group: n.group.name }) : undefined,
-              action: r.action,
-              extra: r.status,
-            };
-          })}
-        />
-        <AddSimple kind="nickname" />
-      </Section>
-
       <Section title={m.profile.groups} help={m.profile.groupsHelp}>
         <List
           empty={m.profile.none}
           items={(groups.data ?? []).flatMap((g) =>
-            g.group ? [{ key: g.group.id, label: g.group.name, href: g.role === "admin" ? `/admin/groups/${g.group.id}` : undefined, note: g.role === "admin" ? m.profile.adminBadge : undefined }] : [],
+            g.group ? [{ key: g.group.id, label: g.group.name, href: `/groups/${g.group.id}`, note: g.role === "admin" ? m.profile.adminBadge : undefined }] : [],
           )}
         />
         <CreateGroupForm />
@@ -215,10 +193,11 @@ function List({
   return (
     <ul className="divide-y divide-border rounded-md border border-border">
       {items.map((i) => (
-        <li key={i.key} className="space-y-1 px-3 py-2">
+        <li key={i.key} className="relative space-y-1 px-3 py-2 has-[a.row-link:hover]:bg-card has-[a.row-link:active]:bg-card">
           <div className="flex items-center justify-between gap-3">
             {i.href ? (
-              <Link href={i.href} className="break-all hover:underline">{i.label}</Link>
+              // The whole row opens it (the link stretches over the row).
+              <Link href={i.href} className="row-link break-all after:absolute after:inset-0 after:content-['']">{i.label} <span className="text-muted">›</span></Link>
             ) : (
               <span className="break-all">{i.label}</span>
             )}

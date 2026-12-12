@@ -386,6 +386,7 @@ export type Database = {
         Row: {
           created_at: string
           created_by: string | null
+          display_name: string | null
           first_name: string
           id: string
           is_guest: boolean
@@ -395,6 +396,7 @@ export type Database = {
         Insert: {
           created_at?: string
           created_by?: string | null
+          display_name?: string | null
           first_name: string
           id?: string
           is_guest?: boolean
@@ -403,6 +405,7 @@ export type Database = {
         Update: {
           created_at?: string
           created_by?: string | null
+          display_name?: string | null
           first_name?: string
           id?: string
           is_guest?: boolean
@@ -1075,6 +1078,13 @@ export type Database = {
         Args: { p_approve: boolean; p_id: string }
         Returns: string
       }
+      display_names: {
+        Args: { p_profile_ids: string[] }
+        Returns: {
+          name: string
+          profile_id: string
+        }[]
+      }
       find_tickets: {
         Args: { p_uuids: string[] }
         Returns: {
@@ -1180,6 +1190,10 @@ export type Database = {
       set_contact_sharing: {
         Args: { p_group_ids: string[]; p_id: string; p_kind: string }
         Returns: string[]
+      }
+      set_display_name: {
+        Args: { p_name: string; p_profile_id: string }
+        Returns: undefined
       }
       set_session_group: {
         Args: { p_group_id: string; p_linked: boolean; p_session_id: string }

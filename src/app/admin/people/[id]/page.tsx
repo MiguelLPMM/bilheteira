@@ -8,7 +8,7 @@ import { personName } from "@/lib/match-names";
 import { createClient } from "@/lib/supabase/server";
 import { addContact, addNickname, deletePerson, removeContact, removeMember, removeNickname } from "../../actions";
 import { GuestActions } from "../../../sessions/session-list";
-import { AddToGroupForm, InlineAdd, RemoveButton, RenameForm, ReviewEmail, SharingPicker } from "../../admin-forms";
+import { AddToGroupForm, DisplayNameForm, InlineAdd, RemoveButton, RenameForm, ReviewEmail, SharingPicker } from "../../admin-forms";
 
 export default async function PersonAdminPage({ params }: PageProps<"/admin/people/[id]">) {
   const { id } = await params;
@@ -19,9 +19,10 @@ export default async function PersonAdminPage({ params }: PageProps<"/admin/peop
   const { data: p } = await supabase
     .from("profiles")
     .select(
-      "id, first_name, last_name, is_guest, profile_emails!profile_emails_profile_id_fkey(id, email, verified, pending, shared_with), profile_phones(id, phone, shared_with), profile_nicknames(id, nickname, group:groups(id, name)), group_members(role, group:groups(id, name))",
+      "id, first_name, last_name, is_guest, display_name, profile_emails!profile_emails_profile_id_fkey(id, email, verified, pending, shared_with), profile_phones(id, phone, shared_with), profile_nicknames(id, nickname, created_at, group:groups(id, name)), group_members(role, group:groups(id, name))",
     )
     .eq("id", id)
+    .order("created_at", { referencedTable: "profile_nicknames" })
     .maybeSingle();
   if (!p) notFound();
 
@@ -62,6 +63,11 @@ export default async function PersonAdminPage({ params }: PageProps<"/admin/peop
 
       <Section title={m.admin.editPerson}>
         <RenameForm profileId={id} firstName={p.first_name} lastName={p.last_name} />
+      </Section>
+
+      <Section title={m.admin.displayName}>
+        <DisplayNameForm profileId={id} value={p.display_name} />
+        <p className="text-xs text-muted">{m.admin.displayNameHelp}</p>
       </Section>
 
       <Section title={m.admin.emails}>
@@ -110,6 +116,7 @@ export default async function PersonAdminPage({ params }: PageProps<"/admin/peop
             </li>
           ))}
         </ul>
+        <p className="text-xs text-muted">{m.admin.nicknamesHelp}</p>
         <InlineAdd action={addNickname.bind(null, null, id)} placeholder={m.admin.addNickname} />
       </Section>
 

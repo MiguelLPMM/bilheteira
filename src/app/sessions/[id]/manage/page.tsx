@@ -40,7 +40,7 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
       .eq("session_id", id),
     supabase
       .from("attendees")
-      .select("id, raw_name, profile_id, position, profile:profiles(id, first_name, last_name, is_guest)")
+      .select("id, raw_name, profile_id, position, profile:profiles(id, first_name, last_name, is_guest, display_name)")
       .eq("session_id", id)
       .order("position"),
     supabase.rpc("my_admin_groups"),
@@ -57,14 +57,14 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
   const { data: members } = groups.length
     ? await supabase
         .from("group_members")
-        .select("profile:profiles(id, first_name, last_name, is_guest)")
+        .select("profile:profiles(id, first_name, last_name, is_guest, display_name)")
         .in("group_id", groups.map((g) => g.id))
     : { data: [] };
   const hostIds = new Set(hostList.map((h) => h.id));
 
   // The list: who can be matched (members of the session's groups + people already on it).
   const attendees = attendeeRows.data ?? [];
-  const pool = new Map<string, { first_name: string; last_name: string; is_guest: boolean }>();
+  const pool = new Map<string, { first_name: string; last_name: string; is_guest: boolean; display_name: string | null }>();
   for (const r of members ?? []) if (r.profile) pool.set(r.profile.id, r.profile);
   for (const a of attendees) if (a.profile) pool.set(a.profile.id, a.profile);
   const { data: nicknameRows } = pool.size
@@ -80,11 +80,14 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
     firstName: p.first_name,
     lastName: p.last_name,
     isGuest: p.is_guest,
-    // Main nickname first: the session's groups' nicknames, then global ones (oldest first).
-    nicknames: [
-      ...(nicknameRows ?? []).filter((n) => n.profile_id === pid && n.group_id && linkedIds.has(n.group_id)),
-      ...(nicknameRows ?? []).filter((n) => n.profile_id === pid && !n.group_id),
-    ].map((n) => n.nickname),
+    // The display name counts as a nickname; then the session's groups' nicknames, then global.
+    nicknames: [...new Set([
+      ...(p.display_name ? [p.display_name] : []),
+      ...[
+        ...(nicknameRows ?? []).filter((n) => n.profile_id === pid && n.group_id && linkedIds.has(n.group_id)),
+        ...(nicknameRows ?? []).filter((n) => n.profile_id === pid && !n.group_id),
+      ].map((n) => n.nickname),
+    ])],
   }));
   const previous = Object.fromEntries(attendees.map((a) => [normalizeName(a.raw_name), a.profile_id ?? "guest"]));
   const attendeeById = new Map(attendees.map((a) => [a.id, a]));

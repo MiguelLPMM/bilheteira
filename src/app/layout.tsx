@@ -4,6 +4,7 @@ import Link from "next/link";
 import { I18nProvider } from "@/i18n/client";
 import { getLocale, getMessages, getTheme } from "@/i18n/server";
 import { THEME_COOKIE } from "@/i18n/messages";
+import { NavProgress } from "@/components/nav-progress";
 import { PwaClient } from "@/components/pwa";
 import { getCurrentUser } from "@/lib/auth";
 import { Header } from "./header";
@@ -45,6 +46,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-full flex-col">
         <I18nProvider locale={locale} m={m}>
           <PwaClient loggedIn={!!user?.profile} />
+          <NavProgress />
           <Header />
           <div className="flex flex-1 flex-col">{children}</div>
           <footer className="flex justify-center gap-4 p-4 text-xs text-muted">

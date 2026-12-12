@@ -51,7 +51,7 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
   const tickets = ticketRows.data ?? [];
   const attendees = attendeeRows.data ?? [];
   const mySeats = mine.data ?? [];
-  const names = await displayNames(supabase, attendees, (groupRows.data ?? []).map((g) => g.group_id));
+  const names = await displayNames(supabase, attendees);
   const myAttendee = attendees.find((a) => a.profile_id && a.profile_id === user?.profile?.id);
   const seatOf = new Map(tickets.flatMap((t) => (t.attendee_id ? [[t.attendee_id, `${t.seat_row}${t.seat_number}`] as const] : [])));
 

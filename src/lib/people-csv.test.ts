@@ -17,9 +17,9 @@ describe("parseCsv", () => {
 describe("parsePeopleCsv", () => {
   it("reads Portuguese headers, ; columns and several values per cell", () => {
     const csv = [
-      "Nome;Apelido;Emails;Telemóvel;Alcunhas",
-      "João;Silva;JOAO@x.pt, joao2@y.pt;+351 911 111 111;Jo|Joãozinho",
-      "Ana;Costa;;;",
+      "Nome;Apelido;Nome mostrado;Emails;Telemóvel;Alcunhas",
+      "João;Silva;Joca;JOAO@x.pt, joao2@y.pt;+351 911 111 111;Jo|Joãozinho",
+      "Ana;Costa;;;;",
     ].join("\n");
     const { rows, problems, unknownColumns } = parsePeopleCsv(csv);
     expect(unknownColumns).toEqual([]);
@@ -27,6 +27,7 @@ describe("parsePeopleCsv", () => {
     expect(rows[0]).toEqual({
       first_name: "João",
       last_name: "Silva",
+      display_name: "Joca",
       emails: ["joao@x.pt", "joao2@y.pt"],
       phones: ["+351 911 111 111"],
       nicknames: ["Jo", "Joãozinho"],
