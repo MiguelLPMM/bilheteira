@@ -175,6 +175,53 @@ export type Database = {
           },
         ]
       }
+      group_invites: {
+        Row: {
+          created_at: string
+          group_id: string
+          id: string
+          invited_by: string | null
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          group_id: string
+          id?: string
+          invited_by?: string | null
+          profile_id: string
+        }
+        Update: {
+          created_at?: string
+          group_id?: string
+          id?: string
+          invited_by?: string | null
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "group_invites_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_invites_invited_by_fkey"
+            columns: ["invited_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_invites_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       group_members: {
         Row: {
           created_at: string
@@ -1210,6 +1257,15 @@ export type Database = {
           session_id: string
         }[]
       }
+      group_invites_of: {
+        Args: { p_group_id: string }
+        Returns: {
+          created_at: string
+          id: string
+          name: string
+          profile_id: string
+        }[]
+      }
       import_people: {
         Args: { p_group_ids: string[]; p_rows: Json }
         Returns: Json
@@ -1259,6 +1315,16 @@ export type Database = {
         }
       }
       my_calendar_token: { Args: Record<PropertyKey, never>; Returns: string }
+      my_group_invites: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          created_at: string
+          group_id: string
+          group_name: string
+          id: string
+          invited_by_name: string
+        }[]
+      }
       my_hosted_sessions: {
         Args: Record<PropertyKey, never>
         Returns: string[]
@@ -1305,6 +1371,10 @@ export type Database = {
       }
       reset_calendar_token: {
         Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      respond_group_invite: {
+        Args: { p_accept: boolean; p_id: string }
         Returns: string
       }
       respond_swap: {

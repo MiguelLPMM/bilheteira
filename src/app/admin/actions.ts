@@ -11,7 +11,8 @@ import type { Database } from "@/lib/supabase/database.types";
 export type AdminError = "forbidden" | "invalid" | "taken" | "lastAdmin" | "lastGroup" | "rateLimit" | "tooMany" | "generic";
 export type AdminResult = { ok: true } | { ok: false; error: AdminError };
 export type ImportResult = {
-  status: "created" | "guest" | "existing" | "error";
+  /** invited: the person already existed elsewhere and gets an invite to accept. */
+  status: "created" | "guest" | "existing" | "invited" | "error";
   profile_id?: string;
   error?: string;
   /** Emails/phones not kept because the person was added as a guest. */
@@ -141,9 +142,17 @@ export async function addToGroup(groupId: string, profileId: string): Promise<Ad
   return fail(error);
 }
 
+/** A group admin takes back an invite nobody answered yet. */
+export async function cancelInvite(groupId: string, inviteId: string): Promise<AdminResult> {
+  if (!(await canAdminGroup(groupId))) return { ok: false, error: "forbidden" };
+  const supabase = await createClient();
+  const { error } = await supabase.from("group_invites").delete().eq("id", inviteId).eq("group_id", groupId);
+  refresh(groupId);
+  return fail(error);
+}
+
 // People ----------------------------------------------------------------------
 
-/** Add people to a group (or to no group: site admins). Existing emails reuse the person. */
 /** Add people to one or more groups (none = site admins only). */
 export async function importPeople(
   groupIds: string[],
@@ -171,7 +180,7 @@ export async function importPeople(
     rows.map((r, i) => {
       const name = clean(r.display_name ?? "");
       const pid = results[i]?.profile_id;
-      return name && pid && results[i].status !== "error"
+      return name && pid && results[i].status !== "error" && results[i].status !== "invited"
         ? supabase.rpc("set_display_name", { p_profile_id: pid, p_name: name })
         : null;
     }),

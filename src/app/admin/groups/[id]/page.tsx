@@ -6,7 +6,7 @@ import { getMessages } from "@/i18n/server";
 import { requireAdmin } from "@/lib/admin";
 import { personName } from "@/lib/match-names";
 import { createClient } from "@/lib/supabase/server";
-import { addContact, addNickname, removeContact, removeMember, removeNickname, unshareContact } from "../../actions";
+import { addContact, addNickname, cancelInvite, removeContact, removeMember, removeNickname, unshareContact } from "../../actions";
 import { GuestActions } from "../../../sessions/session-list";
 import { AddPersonForm, CsvImport, DisplayNameForm, GroupSettingsForm, InlineAdd, RemoveButton, RoleSelect } from "../../admin-forms";
 import { RemovalRequests } from "../../removal-requests";
@@ -29,6 +29,7 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
     .filter((r) => r.profile)
     .map((r) => ({ role: r.role, ...r.profile! }));
   const ids = members.map((p) => p.id);
+  const { data: invites } = await supabase.rpc("group_invites_of", { p_group_id: id });
 
   const [emails, phones, nicknames, logins] = await Promise.all([
     // Everything I can see about these people (also through other groups or sessions);
@@ -204,6 +205,19 @@ export default async function GroupAdminPage({ params }: PageProps<"/admin/group
         </ul>
         <AddPersonForm groups={ctx.groups} defaultGroups={[id]} allowNone={false} />
       </Section>
+
+      {!!invites?.length && (
+        <Section title={`${m.invites.pending} (${invites.length})`}>
+          <ul className="space-y-2">
+            {invites.map((i) => (
+              <li key={i.id} className={`${cls.card} flex items-center justify-between gap-2`}>
+                <span className="font-medium">{i.name}</span>
+                <RemoveButton action={cancelInvite.bind(null, id, i.id)} label={m.invites.cancel} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       <Section title={m.admin.importCsv}>
         <CsvImport groups={ctx.groups} defaultGroups={[id]} allowNone={false} />

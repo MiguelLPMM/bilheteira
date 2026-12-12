@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { useI18n } from "@/i18n/client";
 
 /** Burger button and the side menu it slides in (Sessions, Groups, Admin, Profile). */
-export function NavDrawer({ isAdmin, waiting }: { isAdmin: boolean; waiting: number }) {
+export function NavDrawer({ isAdmin, waiting, invites }: { isAdmin: boolean; waiting: number; invites: number }) {
   const { m } = useI18n();
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
@@ -29,9 +29,9 @@ export function NavDrawer({ isAdmin, waiting }: { isAdmin: boolean; waiting: num
 
   const items = [
     { href: "/sessions", label: m.nav.sessions, active: pathname.startsWith("/sessions") || pathname === "/history" },
-    { href: "/groups", label: m.nav.groups, active: pathname.startsWith("/groups") },
+    { href: "/groups", label: m.nav.groups, active: pathname.startsWith("/groups"), badge: invites, badgeTitle: m.invites.title },
     { href: "/profile", label: m.nav.profile, active: pathname.startsWith("/profile") },
-    ...(isAdmin ? [{ href: "/admin", label: m.admin.nav, active: pathname.startsWith("/admin"), badge: waiting }] : []),
+    ...(isAdmin ? [{ href: "/admin", label: m.admin.nav, active: pathname.startsWith("/admin"), badge: waiting, badgeTitle: m.admin.removalRequests }] : []),
   ];
 
   return (
@@ -46,7 +46,7 @@ export function NavDrawer({ isAdmin, waiting }: { isAdmin: boolean; waiting: num
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
           <path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
-        {waiting > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-500" />}
+        {waiting + invites > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-500" />}
       </button>
 
       {mounted && createPortal(<>
@@ -77,7 +77,7 @@ export function NavDrawer({ isAdmin, waiting }: { isAdmin: boolean; waiting: num
             >
               {i.label}
               {"badge" in i && i.badge ? (
-                <span className="rounded-full bg-amber-500 px-1.5 text-xs font-medium text-white" title={m.admin.removalRequests}>{i.badge}</span>
+                <span className="rounded-full bg-amber-500 px-1.5 text-xs font-medium text-white" title={i.badgeTitle}>{i.badge}</span>
               ) : null}
             </Link>
           ))}

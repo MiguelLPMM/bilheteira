@@ -32,6 +32,16 @@ const pt = {
     title: "Grupos",
     empty: "Ainda não estás em nenhum grupo.",
   },
+  invites: {
+    title: "Convites",
+    from: "{by} convidou-te",
+    accept: "Aceitar",
+    decline: "Recusar",
+    pending: "Convites por aceitar",
+    cancel: "Cancelar convite",
+    sentNote: "{n} já tinham conta noutro grupo: receberam um convite e entram quando aceitarem.",
+    result: "convite enviado",
+  },
   ticketPane: {
     loading: "A abrir o bilhete…",
     notYet: "O bilhete aparece aqui 15 minutos antes da sessão.",
@@ -150,6 +160,8 @@ const pt = {
     reminderBody: "{cinema}. Toca para abrir o bilhete.",
     testTitle: "Bilheteira",
     testBody: "As notificações estão a funcionar.",
+    groupInvite: "Convite para {group}",
+    groupInviteBody: "{by} convidou-te para o grupo {group}.",
   },
   group: {
     manage: "Gerir grupo",
@@ -579,6 +591,16 @@ const en: Messages = {
     title: "Groups",
     empty: "You're not in any group yet.",
   },
+  invites: {
+    title: "Invites",
+    from: "{by} invited you",
+    accept: "Accept",
+    decline: "Decline",
+    pending: "Pending invites",
+    cancel: "Cancel invite",
+    sentNote: "{n} already had an account elsewhere: they got an invite and join once they accept.",
+    result: "invite sent",
+  },
   ticketPane: {
     loading: "Opening the ticket…",
     notYet: "Your ticket shows up here 15 minutes before the session.",
@@ -697,6 +719,8 @@ const en: Messages = {
     reminderBody: "{cinema}. Tap to open your ticket.",
     testTitle: "Bilheteira",
     testBody: "Notifications are working.",
+    groupInvite: "Invite to {group}",
+    groupInviteBody: "{by} invited you to the group {group}.",
   },
   group: {
     manage: "Manage group",

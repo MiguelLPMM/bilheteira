@@ -14,6 +14,9 @@ export function composePush(n: OutboxRow, s: SessionInfo | null, m: Messages, lo
   const url = n.session_id ? `/sessions/${n.session_id}` : "/";
   const tag = `${n.kind}:${n.session_id ?? ""}`;
   if (n.kind === "test") return { title: m.push.testTitle, body: m.push.testBody, url, tag };
+  if (n.kind === "group_invite") {
+    return { title: fmt(m.push.groupInvite, n.data), body: fmt(m.push.groupInviteBody, n.data), url: "/groups", tag };
+  }
   if (!s) return null;
   const v = {
     ...n.data,

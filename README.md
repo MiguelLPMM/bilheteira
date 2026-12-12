@@ -188,6 +188,22 @@ phones; an email they add stays *pending* — unusable for login — until the p
 admin approves it with `review_email`, unless the person never logged in and is only in groups
 that admin runs), `my_admin_groups`, `profile_has_login`.
 
+**Invitations**: nobody joins a group without saying yes. When a group admin adds someone they
+don't fully manage (the person has logged in, or is in a group that admin doesn't run), the
+person gets an invite (`group_invites`, plus a push notification) instead of membership, and
+the import reports them as *invited*; nothing else about them changes until they accept. Open
+invites show on /groups (accept or decline: `respond_group_invite`; a badge on Groups in the
+menu) and on the group's admin page (cancel). Site admins still add people directly. The same
+rule covers merging a guest (the target must already share one of the guest's groups; the
+others become invites). Group admins can't insert members directly or change a membership
+row's person, and hosts can only put people from the session's groups on the list or among
+the hosts.
+
+**Other guards**: the database only accepts NOS "buy tickets" links (`cinemas.nos.pt`) and TMDB
+poster images, even when someone skips the app and writes to the API; a push subscription
+moves to another account only with its own keys (same device); every page refuses to be
+framed by other sites (`next.config.ts`).
+
 **Session functions**: `create_session` (follows each group's "who can create sessions"
 setting; the creator becomes host and an empty main list is made), `add_session_tickets`
 (hosts; a ticket already in the session is reused, one in another session is refused),

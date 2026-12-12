@@ -9,11 +9,14 @@ import { NavDrawer, UserMenu } from "./header-menu";
 
 export async function Header() {
   const [m, user, admin] = await Promise.all([getMessages(), getCurrentUser(), getAdminContext()]);
-  const waiting = admin ? await pendingRemovals(admin.isSiteAdmin ? admin.adminOf : admin.groups.map((g) => g.id)) : 0;
+  const [invites, waiting] = await Promise.all([
+    user?.profile ? openInvites() : 0,
+    admin ? pendingRemovals(admin.isSiteAdmin ? admin.adminOf : admin.groups.map((g) => g.id)) : 0,
+  ]);
   return (
     <header className="sticky top-0 z-10 border-b border-border bg-background/90 backdrop-blur">
       <nav className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-2">
-        {user?.profile && <NavDrawer isAdmin={!!admin} waiting={waiting} />}
+        {user?.profile && <NavDrawer isAdmin={!!admin} waiting={waiting} invites={invites} />}
         <Link href="/" className="font-bold tracking-tight">
           🎟️ {m.app.name}
         </Link>
@@ -31,6 +34,13 @@ export async function Header() {
       </nav>
     </header>
   );
+}
+
+/** Group invites waiting for my answer. */
+async function openInvites() {
+  const supabase = await createClient();
+  const { data } = await supabase.rpc("my_group_invites");
+  return data?.length ?? 0;
 }
 
 /** Removal requests waiting for groups I administer (by role). */

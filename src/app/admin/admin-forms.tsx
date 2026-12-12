@@ -393,6 +393,7 @@ function ImportSummary({ results }: { results: ImportResult[] }) {
   return (
     <p className="text-sm text-green-700 dark:text-green-400">
       {fmt(m.admin.importDone, { created: count("created"), guests: count("guest"), existing: count("existing"), errors: count("error") })}
+      {count("invited") > 0 && <span className="block text-muted">{fmt(m.invites.sentNote, { n: count("invited") })}</span>}
       {results.some((r) => r.skipped?.length) && (
         <span className="block text-amber-700 dark:text-amber-400">
           {fmt(m.admin.skippedContacts, { list: results.flatMap((r) => r.skipped ?? []).join(", ") })}
@@ -616,7 +617,7 @@ export function CsvImport({
                           {r.nicknames.join(", ")}
                           {res && (
                             <span className={`ml-2 ${res.status === "error" ? "text-red-600 dark:text-red-400" : "text-muted"}`} title={res.error}>
-                              ({res.status === "created" ? m.admin.resultCreated : res.status === "guest" ? m.session.guestBadge : res.status === "existing" ? m.admin.resultExisting : m.admin.resultError})
+                              ({res.status === "created" ? m.admin.resultCreated : res.status === "guest" ? m.session.guestBadge : res.status === "existing" ? m.admin.resultExisting : res.status === "invited" ? m.invites.result : m.admin.resultError})
                             </span>
                           )}
                         </td>

@@ -358,10 +358,18 @@ describe("admin functions (people and groups)", () => {
     // carl runs his own group and adds bea, whose email he knows.
     const carlGroup = ok(await as.carl.rpc("create_group", { p_name: `Carl ${run}` }));
     try {
-      const [res] = ok(await as.carl.rpc("import_people", {
-        p_group_ids: [carlGroup],
-        p_rows: [{ first_name: "B", last_name: "B", emails: [mail("bea")], phones: ["+351 955 555 555"], nicknames: ["Bia"] }],
-      })) as ImportResult[];
+      const addBea = { p_group_ids: [carlGroup], p_rows: [{ first_name: "B", last_name: "B", emails: [mail("bea")], phones: ["+351 955 555 555"], nicknames: ["Bia"] }] };
+      // bea has a login and isn't in carl's group: she gets an invite, nothing changes yet.
+      const [invited] = ok(await as.carl.rpc("import_people", addBea)) as ImportResult[];
+      expect(invited).toMatchObject({ status: "invited", profile_id: profileOf.bea });
+      expect(await count(service.from("group_members").select("profile_id").eq("group_id", carlGroup).eq("profile_id", profileOf.bea))).toBe(0);
+      expect(await count(service.from("profile_phones").select("id").eq("profile_id", profileOf.bea).eq("phone", "+351 955 555 555"))).toBe(0);
+      const [inv] = ok(await as.bea.rpc("my_group_invites"));
+      expect(inv).toMatchObject({ group_id: carlGroup, group_name: `Carl ${run}`, invited_by_name: `carl Test ${run}` });
+      ok(await as.bea.rpc("respond_group_invite", { p_id: inv.id, p_accept: true }));
+
+      // Now she's in: the same import goes through.
+      const [res] = ok(await as.carl.rpc("import_people", addBea)) as ImportResult[];
       expect(res).toMatchObject({ status: "existing", profile_id: profileOf.bea });
 
       const emails = ok(await as.carl.from("profile_emails").select("email").eq("profile_id", profileOf.bea));
@@ -409,6 +417,54 @@ describe("admin functions (people and groups)", () => {
       expect(await count(as.admin.from("profile_emails").select("id").eq("id", email.id))).toBe(1);
     } finally {
       await service.from("profile_phones").delete().eq("profile_id", profileOf.bea).eq("phone", "+351 955 555 555");
+      await service.from("groups").delete().eq("id", carlGroup);
+    }
+  });
+
+  it("invites: group admins add nobody directly; the person accepts or declines", async () => {
+    const carlGroup = ok(await as.carl.rpc("create_group", { p_name: `Carl inv ${run}` }));
+    try {
+      // No side doors: no direct insert, and no turning a membership row into someone else.
+      expect((await as.carl.from("group_members").insert({ group_id: carlGroup, profile_id: profileOf.dora, role: "member" })).error).not.toBeNull();
+      expect((await as.carl.from("group_members").update({ profile_id: profileOf.dora }).eq("group_id", carlGroup).eq("profile_id", profileOf.carl)).error).not.toBeNull();
+      expect(await count(service.from("group_members").select("profile_id").eq("group_id", carlGroup).eq("profile_id", profileOf.dora))).toBe(0);
+
+      const invite = () => as.carl.rpc("import_people", { p_group_ids: [carlGroup], p_rows: [{ first_name: "D", last_name: "D", emails: [mail("dora")] }] });
+      expect((ok(await invite()) as ImportResult[])[0].status).toBe("invited");
+      const note = ok(await service.from("notifications").select("data").eq("profile_id", profileOf.dora).eq("kind", "group_invite"));
+      expect(note).toEqual([{ data: { group: `Carl inv ${run}`, by: `carl Test ${run}` } }]);
+      // Group admins see it (with the name) and can take it back; others see nothing.
+      const pending = ok(await as.carl.rpc("group_invites_of", { p_group_id: carlGroup }));
+      expect(pending.map((i) => i.name)).toEqual([`dora Test ${run}`]);
+      expect(ok(await as.admin.rpc("group_invites_of", { p_group_id: carlGroup }))).toHaveLength(0);
+      expect(await count(as.bea.from("group_invites").select("id"))).toBe(0);
+      ok(await as.carl.from("group_invites").delete().eq("id", pending[0].id));
+      expect(ok(await as.dora.rpc("my_group_invites"))).toHaveLength(0);
+
+      // Invited again; dora declines; nobody else can answer for her.
+      ok(await invite());
+      const [inv] = ok(await as.dora.rpc("my_group_invites"));
+      expect((await as.carl.rpc("respond_group_invite", { p_id: inv.id, p_accept: true })).error?.code).toBe("P0002");
+      ok(await as.dora.rpc("respond_group_invite", { p_id: inv.id, p_accept: false }));
+      expect(await count(service.from("group_members").select("profile_id").eq("group_id", carlGroup).eq("profile_id", profileOf.dora))).toBe(0);
+
+      // A guest of carl's group can't be merged into someone who isn't in it (bea).
+      const [guest] = ok(await as.carl.rpc("import_people", { p_group_ids: [carlGroup], p_rows: [{ first_name: "", last_name: "", nicknames: [`Bia? ${run}`] }] })) as ImportResult[];
+      expect(guest.status).toBe("guest");
+      expect((await as.carl.rpc("merge_profiles", { p_from: guest.profile_id!, p_into: profileOf.bea })).error?.code).toBe("42501");
+      await service.from("profiles").delete().eq("id", guest.profile_id!);
+
+      // Site admins still add people directly.
+      ok(await service.from("site_admins").insert({ profile_id: profileOf.admin }));
+      try {
+        const [direct] = ok(await as.admin.rpc("import_people", { p_group_ids: [carlGroup], p_rows: [{ first_name: "D", last_name: "D", emails: [mail("dora")] }] })) as ImportResult[];
+        expect(direct.status).toBe("existing");
+        expect(await count(service.from("group_members").select("profile_id").eq("group_id", carlGroup).eq("profile_id", profileOf.dora))).toBe(1);
+      } finally {
+        await service.from("site_admins").delete().eq("profile_id", profileOf.admin);
+      }
+    } finally {
+      await service.from("notifications").delete().eq("profile_id", profileOf.dora);
       await service.from("groups").delete().eq("id", carlGroup);
     }
   });
@@ -898,5 +954,40 @@ describe("seat swaps and check-in", () => {
       await service.from("groups").update({ swap_policy: "both_or_admin" }).eq("id", groupId);
       await service.from("sessions").delete().eq("id", sid);
     }
+  });
+});
+
+describe("side doors", () => {
+  it("hosts put on the list or among the hosts only people from the session's groups", async () => {
+    // dora is in no group of the session; carl is.
+    expect((await as.admin.from("attendees").insert({ session_id: sessionId, list_id: listId, position: 9, raw_name: "Dora", profile_id: profileOf.dora })).error).not.toBeNull();
+    expect((await as.admin.from("attendees").update({ profile_id: profileOf.dora }).eq("id", guestAttendee)).error).not.toBeNull();
+    expect((await as.admin.from("session_hosts").insert({ session_id: sessionId, profile_id: profileOf.dora })).error).not.toBeNull();
+    ok(await as.admin.from("session_hosts").insert({ session_id: sessionId, profile_id: profileOf.carl }));
+    ok(await service.from("session_hosts").delete().eq("session_id", sessionId).eq("profile_id", profileOf.carl));
+  });
+
+  it("a push subscription moves to someone else only with its own keys", async () => {
+    const endpoint = `https://push.example/${run}`;
+    try {
+      ok(await as.bea.rpc("save_push_subscription", { p_endpoint: endpoint, p_p256dh: "k1", p_auth: "a1" }));
+      expect((await as.carl.rpc("save_push_subscription", { p_endpoint: endpoint, p_p256dh: "k2", p_auth: "a2" })).error?.code).toBe("42501");
+      // Same device, another account (same keys): fine.
+      ok(await as.carl.rpc("save_push_subscription", { p_endpoint: endpoint, p_p256dh: "k1", p_auth: "a1" }));
+      const row = ok(await service.from("push_subscriptions").select("profile_id").eq("endpoint", endpoint).single());
+      expect(row.profile_id).toBe(profileOf.carl);
+    } finally {
+      await service.from("push_subscriptions").delete().eq("endpoint", endpoint);
+    }
+  });
+
+  it("sessions keep NOS links and TMDB posters only", async () => {
+    const set = (v: Database["public"]["Tables"]["sessions"]["Update"]) => as.admin.from("sessions").update(v).eq("id", sessionId);
+    expect((await set({ nos_url: "https://evil.example/cinemas.nos.pt" })).error?.code).toBe("23514");
+    expect((await set({ nos_url: "https://cinemas.nos.pt.evil.example/" })).error?.code).toBe("23514");
+    expect((await set({ nos_url: "https://www.cinemas.nos.pt/filmes/x" })).error).toBeNull();
+    expect((await set({ poster_url: "https://evil.example/a.jpg" })).error?.code).toBe("23514");
+    expect((await set({ poster_url: "https://image.tmdb.org/t/p/w342/abc.jpg" })).error).toBeNull();
+    ok(await service.from("sessions").update({ nos_url: null, poster_url: null }).eq("id", sessionId));
   });
 });
