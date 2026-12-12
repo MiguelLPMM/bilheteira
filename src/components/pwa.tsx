@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { offlineTickets, type OfflineTicket } from "@/app/sessions/offline";
 import { useI18n } from "@/i18n/client";
+import { canOfferPush, turnOnPush } from "@/lib/push/browser";
 
 /** Where the offline copies live; public/offline.html reads the same names. */
 const TICKETS = "bilheteira-tickets";
@@ -84,10 +85,12 @@ function subscribe(l: () => void) {
   return () => listeners.delete(l);
 }
 
+const useInstallState = () => useSyncExternalStore(subscribe, installState, () => "none" as const);
+
 /** "Install the app" card: a button where the browser offers it, instructions on iPhone. */
 export function InstallHint() {
   const { m } = useI18n();
-  const state = useSyncExternalStore(subscribe, installState, () => "none" as const);
+  const state = useInstallState();
   if (state === "none") return null;
   const dismiss = () => {
     localStorage.setItem(DISMISSED, "1");
@@ -109,6 +112,58 @@ export function InstallHint() {
           {m.pwa.install}
         </button>
       )}
+      <button type="button" className="text-muted hover:underline" onClick={dismiss}>
+        {m.pwa.dismiss}
+      </button>
+    </div>
+  );
+}
+
+const NOTIFY_DISMISSED = "notify-hint-dismissed";
+
+/** "Turn on notifications" card, once the install card is out of the way (or not needed). */
+export function NotifyHint() {
+  const { m } = useI18n();
+  const install = useInstallState();
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState(false);
+  const [pending, start] = useTransition();
+
+  useEffect(() => {
+    if (localStorage.getItem(NOTIFY_DISMISSED)) return;
+    let alive = true;
+    canOfferPush().then((v) => alive && setShow(v), () => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (!show || install !== "none") return null;
+  const dismiss = () => {
+    localStorage.setItem(NOTIFY_DISMISSED, "1");
+    setShow(false);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-3 text-sm">
+      <span className="flex-1">
+        {m.pwa.notifyHelp}
+        {error && <span className="block text-red-600 dark:text-red-400">{m.login.errorGeneric}</span>}
+      </span>
+      <button
+        type="button"
+        disabled={pending}
+        className="rounded-md bg-accent px-3 py-1 font-medium text-accent-foreground disabled:opacity-50"
+        onClick={() =>
+          start(async () => {
+            const r = await turnOnPush();
+            setError(r === "error");
+            if (r === "on") setShow(false);
+            if (r === "denied") dismiss();
+          })
+        }
+      >
+        {m.pwa.notifyOn}
+      </button>
       <button type="button" className="text-muted hover:underline" onClick={dismiss}>
         {m.pwa.dismiss}
       </button>

@@ -4,14 +4,10 @@ import { useEffect, useState, useTransition } from "react";
 import { cls } from "@/components/ui";
 import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/messages";
+import { turnOnPush } from "@/lib/push/browser";
 import { removePushSubscription, savePushSubscription, sendTestPush } from "./push-actions";
 
 type State = "loading" | "unsupported" | "ios" | "denied" | "off" | "on";
-
-function keyBytes(base64: string) {
-  const padded = (base64 + "=".repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
-  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
-}
 
 async function currentState(): Promise<{ state: State; sub: PushSubscription | null }> {
   const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
@@ -50,20 +46,9 @@ export function PushToggle() {
   const enable = () =>
     start(async () => {
       setMessage({});
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") return setState(permission === "denied" ? "denied" : "off");
-      try {
-        const reg = await navigator.serviceWorker.ready;
-        const sub =
-          (await reg.pushManager.getSubscription()) ??
-          (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "") }));
-        const j = sub.toJSON();
-        const r = await savePushSubscription({ endpoint: sub.endpoint, p256dh: j.keys?.p256dh ?? "", auth: j.keys?.auth ?? "" });
-        if (!r.ok) return setMessage({ error: m.login.errorGeneric });
-        setState("on");
-      } catch {
-        setMessage({ error: m.login.errorGeneric });
-      }
+      const r = await turnOnPush();
+      if (r === "error") return setMessage({ error: m.login.errorGeneric });
+      setState(r);
     });
 
   const disable = () =>

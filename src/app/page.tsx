@@ -5,7 +5,7 @@ import { getLocale, getMessages } from "@/i18n/server";
 import { fmt } from "@/i18n/messages";
 import { getCurrentUser } from "@/lib/auth";
 import { NoProfile } from "@/components/no-profile";
-import { InstallHint } from "@/components/pwa";
+import { InstallHint, NotifyHint } from "@/components/pwa";
 import { autoOpenWindow, hiddenFrom } from "@/lib/timeline";
 import { createClient } from "@/lib/supabase/server";
 import { SessionTime } from "@/components/session-time";
@@ -134,6 +134,7 @@ export default async function Home() {
           )}
         </div>
         <InstallHint />
+        <NotifyHint />
         {cards.length === 0 && <p className="text-muted">{m.home.sessionsSoon}</p>}
         {next && (
           <section className="space-y-2">

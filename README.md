@@ -343,7 +343,9 @@ their seats cut like an upload. The save step is shared with the upload form
 
 **App (PWA)**: `src/app/manifest.ts` + icons in `public/icons` make it installable (the home
 page shows an "Instalar" button where the browser offers one, and Safari instructions on
-iPhone). `public/sw.js` only handles page loads: with no network it shows `public/offline.html`.
+iPhone; once that's done or not needed, a card offers to turn notifications on for the device
+where they're supported and not on or refused yet — "Agora não" hides either card for good).
+`public/sw.js` only handles page loads: with no network it shows `public/offline.html`.
 On every app load, `PwaClient` (root layout) saves my own tickets for sessions that haven't
 ended into Cache Storage (`bilheteira-tickets`), through the `offlineTickets` action: only new
 or replaced tickets are downloaded and logged (`access_log` action `offline`), ended or lost

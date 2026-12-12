@@ -179,6 +179,8 @@ const pt = {
     installHelp: "Instala a Bilheteira para abrir os bilhetes mais depressa, mesmo sem rede.",
     iosHelp: "Para instalar a app: no Safari, toca em Partilhar e depois em «Adicionar ao ecrã principal».",
     dismiss: "Agora não",
+    notifyHelp: "Ativa as notificações para saberes quando tens lugar, quando alguém quer trocar e quando a sessão está a começar.",
+    notifyOn: "Ativar",
   },
   home: {
     welcome: "Olá, {name}!",
@@ -738,6 +740,8 @@ const en: Messages = {
     installHelp: "Install Bilheteira to open your tickets faster, even without signal.",
     iosHelp: "To install the app: in Safari, tap Share and then \"Add to Home Screen\".",
     dismiss: "Not now",
+    notifyHelp: "Turn on notifications to know when you get a seat, when someone wants to swap and when the session is about to start.",
+    notifyOn: "Turn on",
   },
   home: {
     welcome: "Hi, {name}!",
