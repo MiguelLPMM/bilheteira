@@ -24,18 +24,23 @@ export async function removePushSubscription(endpoint: string): Promise<Result> 
   return error ? { ok: false, error: "generic" } : { ok: true };
 }
 
-/** A test notification to my devices, sent right away. */
-export async function sendTestPush(): Promise<Result> {
+/** A test notification, sent right away; this device is registered first so it gets it too. */
+export async function sendTestPush(
+  sub: { endpoint: string; p256dh: string; auth: string },
+): Promise<{ ok: true; sent: number } | { ok: false; error: "auth" | "generic" | "push" | "config" }> {
   const user = await getCurrentUser();
   if (!user?.profile) return { ok: false, error: "auth" };
+  const saved = await savePushSubscription(sub);
+  if (!saved.ok) return { ok: false, error: "generic" };
   const admin = createAdminClient();
   const { error } = await admin.from("notifications").insert({ profile_id: user.profile.id, kind: "test" });
   if (error) return { ok: false, error: "generic" };
   try {
-    await sendPending();
-    return { ok: true };
-  } catch {
-    return { ok: false, error: "generic" };
+    const r = await sendPending();
+    if (r.sent === 0) return { ok: false, error: "push" };
+    return { ok: true, sent: r.sent };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error && e.message.includes("VAPID") ? "config" : "generic" };
   }
 }
 

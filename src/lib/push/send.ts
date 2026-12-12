@@ -19,7 +19,7 @@ function configure() {
  * first (sent_at set), so overlapping runs never send twice. Devices the push service no
  * longer knows are forgotten.
  */
-export async function sendPending(): Promise<{ sent: number; skipped: number }> {
+export async function sendPending(): Promise<{ sent: number; skipped: number; failed: number }> {
   if (!configure()) throw new Error("VAPID keys not configured");
   const admin = createAdminClient();
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
@@ -31,7 +31,7 @@ export async function sendPending(): Promise<{ sent: number; skipped: number }> 
     .order("created_at")
     .limit(200);
   if (error) throw error;
-  if (!waiting?.length) return { sent: 0, skipped: 0 };
+  if (!waiting?.length) return { sent: 0, skipped: 0, failed: 0 };
 
   const { data: claimed, error: claimError } = await admin
     .from("notifications")
@@ -41,7 +41,7 @@ export async function sendPending(): Promise<{ sent: number; skipped: number }> 
     .select("id, profile_id, kind, session_id, data");
   if (claimError) throw claimError;
   const rows = claimed ?? [];
-  if (!rows.length) return { sent: 0, skipped: 0 };
+  if (!rows.length) return { sent: 0, skipped: 0, failed: 0 };
 
   const profileIds = [...new Set(rows.map((r) => r.profile_id))];
   const sessionIds = [...new Set(rows.flatMap((r) => (r.session_id ? [r.session_id] : [])))];
@@ -53,7 +53,7 @@ export async function sendPending(): Promise<{ sent: number; skipped: number }> 
   ]);
   const sessionOf = new Map((sessions ?? []).map((s) => [s.id, s]));
 
-  let sent = 0, skipped = 0;
+  let sent = 0, skipped = 0, failed = 0;
   const dead = new Set<string>();
   for (const r of rows) {
     const msg = composePush(r as OutboxRow, r.session_id ? sessionOf.get(r.session_id) ?? null : null, messages.pt);
@@ -72,12 +72,14 @@ export async function sendPending(): Promise<{ sent: number; skipped: number }> 
           );
           sent++;
         } catch (e) {
+          failed++;
           const code = (e as { statusCode?: number }).statusCode;
+          console.error("push failed", code, (e as { body?: string }).body ?? e);
           if (code === 404 || code === 410) dead.add(s.id);
         }
       }),
     );
   }
   if (dead.size) await admin.from("push_subscriptions").delete().in("id", [...dead]);
-  return { sent, skipped };
+  return { sent, skipped, failed };
 }

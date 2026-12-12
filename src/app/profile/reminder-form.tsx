@@ -44,12 +44,14 @@ export function ReminderForm({
     save(n);
   };
 
-  // When the reminder for the next session would come.
+  // When the reminder for the next session would come: what's being typed counts already.
+  const typed = Number(custom);
+  const shown = custom && Number.isInteger(typed) && typed >= 1 && typed <= 10080 ? typed : minutes;
   let preview = m.reminder.noNext;
-  if (minutes === 0) preview = m.reminder.offHelp;
+  if (shown === 0) preview = m.reminder.offHelp;
   else if (next) {
     const startMs = Date.parse(next.startsAt);
-    const at = new Date(startMs - minutes * 60_000);
+    const at = new Date(startMs - shown * 60_000);
     const session = `${next.film}, ${formatSessionTime(new Date(next.startsAt), next.endsAt ? new Date(next.endsAt) : null, locale)}`;
     preview =
       at.getTime() <= nowMs()

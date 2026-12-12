@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { cls } from "@/components/ui";
 import { useI18n } from "@/i18n/client";
+import { fmt } from "@/i18n/messages";
 import { removePushSubscription, savePushSubscription, sendTestPush } from "./push-actions";
 
 type State = "loading" | "unsupported" | "ios" | "denied" | "off" | "on";
@@ -79,8 +80,17 @@ export function PushToggle() {
 
   const test = () =>
     start(async () => {
-      const r = await sendTestPush();
-      setMessage(r.ok ? { info: m.push.testSent } : { error: m.login.errorGeneric });
+      setMessage({});
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (!sub) return setState("off");
+      const j = sub.toJSON();
+      const r = await sendTestPush({ endpoint: sub.endpoint, p256dh: j.keys?.p256dh ?? "", auth: j.keys?.auth ?? "" });
+      setMessage(
+        r.ok
+          ? { info: fmt(m.push.testSent, { n: r.sent }) }
+          : { error: r.error === "push" ? m.push.testFailed : r.error === "config" ? m.push.testConfig : m.login.errorGeneric },
+      );
     });
 
   if (state === "loading") return null;
