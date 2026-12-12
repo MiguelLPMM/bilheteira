@@ -3,7 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import { I18nProvider } from "@/i18n/client";
 import { getLocale, getMessages, getTheme } from "@/i18n/server";
-import { THEME_COOKIE } from "@/i18n/messages";
+import { THEME_COLORS, THEME_COOKIE } from "@/i18n/messages";
 import { NavProgress } from "@/components/nav-progress";
 import { PwaClient } from "@/components/pwa";
 import { getCurrentUser } from "@/lib/auth";
@@ -13,18 +13,27 @@ import "./globals.css";
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
-export const metadata: Metadata = {
-  title: "Bilheteira",
-  description: "Bilhetes de cinema partilhados com o teu grupo",
-  appleWebApp: { capable: true, title: "Bilheteira", statusBarStyle: "default" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const m = await getMessages();
+  return {
+    title: m.app.name,
+    description: m.app.tagline,
+    appleWebApp: { capable: true, title: m.app.name, statusBarStyle: "default" },
+  };
+}
 
-export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b0b0c" },
-  ],
-};
+// The phone's status bar follows the theme I chose, or the device's when I haven't.
+export async function generateViewport(): Promise<Viewport> {
+  const theme = await getTheme();
+  return {
+    themeColor: theme
+      ? THEME_COLORS[theme]
+      : [
+          { media: "(prefers-color-scheme: light)", color: THEME_COLORS.light },
+          { media: "(prefers-color-scheme: dark)", color: THEME_COLORS.dark },
+        ],
+  };
+}
 
 // Every page depends on the visitor (language, theme, login), so render per request.
 export const instant = false;

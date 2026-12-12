@@ -1,3 +1,4 @@
+import { getLocale } from "@/i18n/server";
 import { getCurrentUser } from "@/lib/auth";
 import { buildIcs } from "@/lib/calendar";
 import { sessionEvent } from "@/lib/session-event";
@@ -21,7 +22,7 @@ export async function GET(request: Request, ctx: RouteContext<"/sessions/[id]/ca
   for (const t of mine ?? []) {
     if (!all.some((x) => x.seat_row === t.seat_row && x.seat_number === t.seat_number)) all.push(t);
   }
-  const ics = buildIcs(sessionEvent(s, all, new URL(`/sessions/${id}`, request.url).href));
+  const ics = buildIcs(sessionEvent(s, all, new URL(`/sessions/${id}`, request.url).href, await getLocale()));
   const name = `${safeFileName(s.film_title)}.ics`;
   return new Response(ics, {
     headers: {

@@ -1,6 +1,6 @@
 import "server-only";
 import * as webpush from "web-push";
-import { messages } from "@/i18n/messages";
+import { isLocale, type Locale, messages } from "@/i18n/messages";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { composePush, type OutboxRow, type SessionInfo } from "./compose";
 
@@ -45,18 +45,24 @@ export async function sendPending(): Promise<{ sent: number; skipped: number; fa
 
   const profileIds = [...new Set(rows.map((r) => r.profile_id))];
   const sessionIds = [...new Set(rows.flatMap((r) => (r.session_id ? [r.session_id] : [])))];
-  const [{ data: subs }, { data: sessions }] = await Promise.all([
+  const [{ data: subs }, { data: sessions }, { data: people }] = await Promise.all([
     admin.from("push_subscriptions").select("id, profile_id, endpoint, p256dh, auth").in("profile_id", profileIds),
     sessionIds.length
       ? admin.from("sessions").select("id, film_title, cinema, room, starts_at, ends_at").in("id", sessionIds)
       : Promise.resolve({ data: [] as (SessionInfo & { id: string })[] }),
+    admin.from("profiles").select("id, locale").in("id", profileIds),
   ]);
   const sessionOf = new Map((sessions ?? []).map((s) => [s.id, s]));
+  // Each person gets the text in the language they use the app in.
+  const localeOf = (profileId: string): Locale => {
+    const l = people?.find((p) => p.id === profileId)?.locale;
+    return isLocale(l) ? l : "pt";
+  };
 
   let sent = 0, skipped = 0, failed = 0;
   const dead = new Set<string>();
   for (const r of rows) {
-    const msg = composePush(r as OutboxRow, r.session_id ? sessionOf.get(r.session_id) ?? null : null, messages.pt);
+    const msg = composePush(r as OutboxRow, r.session_id ? sessionOf.get(r.session_id) ?? null : null, messages[localeOf(r.profile_id)], localeOf(r.profile_id));
     const targets = (subs ?? []).filter((s) => s.profile_id === r.profile_id && !dead.has(s.id));
     if (!msg || !targets.length) {
       skipped++;

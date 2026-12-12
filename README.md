@@ -22,7 +22,7 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 7     | PWA: install, offline tickets, screen kept on      | done        |
 | 8     | Push notifications, calendar, posters, access log  | done        |
 | 9     | Gmail import                                       | done        |
-| 10    | Polish (PT/EN, dark mode)                          |             |
+| 10    | Polish (PT/EN, dark mode)                          | done        |
 
 ## Getting started
 
@@ -72,7 +72,7 @@ for a custom selection, copy to clipboard and share. It returns 404 in productio
 | `src/proxy.ts`            | Refreshes the Supabase login cookie on every request (no permission checks here) |
 | `src/lib/auth.ts`         | `getCurrentUser()`: login, linked person (or none), site admin flag |
 | `src/lib/supabase/`       | Clients: `server.ts` (as the user), `client.ts` (browser), `admin.ts` (secret key, server only), generated `database.types.ts` |
-| `src/i18n/`               | UI text in Portuguese (default) and English; chosen language and theme are cookies |
+| `src/i18n/`               | UI text in Portuguese (default) and English; chosen language and theme are cookies. Switching the language also saves it on the profile (`profiles.locale`), so push notifications and the calendar feed, made without a browser, use it |
 
 **Login model.** Supabase Auth creates one login per email address. A person (profile) can
 have several emails, so `profile_logins` maps each login to its person; logging in with any
@@ -254,6 +254,12 @@ until the end, when I have a seat, the home page becomes two side-by-side pages
 (`src/app/home-pager.tsx`): home and my ticket alone (tap for full screen, screen kept on).
 Swipe between them (CSS scroll snap) or use the bottom bar (Home / Ticket; outside that window
 the Ticket tab is greyed out); opening the app then lands on the ticket, once per app launch. After the cleanup the session page says the tickets were deleted.
+
+**Language and theme**: everything visible has Portuguese and English text, including the
+Privacy and Terms pages and the page metadata. Push notifications (`src/lib/push/send.ts`) and
+the "Cinema" calendar feed use the person's saved language; a session's .ics and Google link
+use the viewer's. The theme is light or dark when chosen (cookie), otherwise it follows the
+device live; the phone's status bar colour (`theme-color`) follows it too.
 
 **Navigation**: the header has a burger menu (`src/app/header-menu.tsx`, a drawer rendered in
 `<body>` so the header's blur doesn't trap it) with Sessions, Groups (`/groups`), Profile and Admin (with

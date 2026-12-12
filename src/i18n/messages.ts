@@ -1079,6 +1079,8 @@ export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = "pt";
 export const LOCALE_COOKIE = "locale";
 export const THEME_COOKIE = "theme";
+/** Page background per theme, also used for the phone's status bar (theme-color). */
+export const THEME_COLORS = { light: "#ffffff", dark: "#0b0b0c" } as const;
 
 export const messages: Record<Locale, Messages> = { pt, en };
 

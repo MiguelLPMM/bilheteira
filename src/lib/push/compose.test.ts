@@ -21,6 +21,12 @@ describe("composePush", () => {
     expect(p?.body).toBe("Cinemas NOS Colombo · Sala 3. Toca para abrir o bilhete.");
   });
 
+  it("writes in English, dates included, for people using the app in English", () => {
+    const p = composePush({ kind: "seat_assigned", session_id: "s1", data: { seat: "H14" } }, session, messages.en, "en");
+    expect(p?.body).toContain("Fri, 18 Dec, 21:30");
+    expect(p?.body).not.toMatch(/Tens|lugar/);
+  });
+
   it("names both sides of a swap", () => {
     const p = composePush(
       { kind: "swap_proposed", session_id: "s1", data: { from: "Ana", to: "Rui", fromSeat: "H14", toSeat: "H15" } },

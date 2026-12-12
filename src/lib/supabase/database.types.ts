@@ -467,6 +467,7 @@ export type Database = {
           id: string
           is_guest: boolean
           last_name: string
+          locale: string
           reminder_minutes: number
         }
         ComputedFields: never
@@ -478,6 +479,7 @@ export type Database = {
           id?: string
           is_guest?: boolean
           last_name: string
+          locale?: string
           reminder_minutes?: number
         }
         Update: {
@@ -488,6 +490,7 @@ export type Database = {
           id?: string
           is_guest?: boolean
           last_name?: string
+          locale?: string
           reminder_minutes?: number
         }
         Relationships: [
@@ -1324,6 +1327,7 @@ export type Database = {
         Args: { p_name: string; p_profile_id: string }
         Returns: undefined
       }
+      set_my_locale: { Args: { p_locale: string }; Returns: undefined }
       set_reminder_minutes: { Args: { p_minutes: number }; Returns: undefined }
       set_session_group: {
         Args: { p_group_id: string; p_linked: boolean; p_session_id: string }

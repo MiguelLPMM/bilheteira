@@ -20,8 +20,9 @@
   --muted: #9ca3af;
   --card: #16161a;
   --border: #2a2a30;
-  --accent: #ef4444;
-  --accent-foreground: #0b0b0c;
+  /* Deeper red with white text, like the light theme (bright red with black text looked off). */
+  --accent: #dc2626;
+  --accent-foreground: #ffffff;
   color-scheme: dark;
 }
 

@@ -1,4 +1,4 @@
-import { messages } from "@/i18n/messages";
+import { type Locale, messages } from "@/i18n/messages";
 import type { CalendarEvent } from "./calendar";
 import { selectionLabel } from "./tickets/group";
 
@@ -13,8 +13,9 @@ export function sessionEvent(
   s: { id: string; film_title: string; cinema: string; room: string | null; starts_at: string; ends_at: string | null },
   seats: Seat[],
   url: string,
+  locale: Locale = "pt",
 ): CalendarEvent {
-  const t = messages.pt.calendar;
+  const t = messages[locale].calendar;
   const label = (list: Seat[]) => selectionLabel(list.map((x) => ({ row: x.seat_row, seat: x.seat_number })));
   const lines = [
     s.room,

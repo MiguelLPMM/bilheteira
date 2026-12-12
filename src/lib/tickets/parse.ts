@@ -72,7 +72,7 @@ const cutTop = (l: TextLine) => Math.round(l.baseline - l.size * NOS_LAYOUT.asce
 
 /** Header fields, from the page that has the "room / time / date" line. */
 function parseScreening(lines: TextLine[], roomLine: number): Omit<ScreeningInfo, "endTime"> {
-  if (roomLine < 2) throw new TicketParseError("Linha da sala/hora/data não encontrada");
+  if (roomLine < 2) throw new TicketParseError("Room/time/date line not found");
   const [, room, startTime, dd, mm, yyyy] = lines[roomLine].text.match(ROOM_RE)!;
 
   // Line 0 is the cinema; title (possibly wrapped) runs until the room line.
@@ -150,7 +150,7 @@ export async function parseNosPdf(pdfjs: Pdfjs, data: Uint8Array, sourceId: stri
       screening ??= pageScreening;
     }
     if (scan.seatLines.length === 0) return;
-    if (!screening) throw new TicketParseError("Linha da sala/hora/data não encontrada");
+    if (!screening) throw new TicketParseError("Room/time/date line not found");
 
     const tickets: Ticket[] = [];
     scan.seatLines.forEach((l, i) => {
@@ -190,7 +190,7 @@ export async function parseNosPdf(pdfjs: Pdfjs, data: Uint8Array, sourceId: stri
     pages.push({ page: pageIndex, screening: pageScreening, tickets });
   });
 
-  if (pages.length === 0 || !screening) throw new TicketParseError("Não foram encontrados bilhetes NOS neste PDF");
+  if (pages.length === 0 || !screening) throw new TicketParseError("No NOS tickets found in this PDF");
 
   // Header: the nearest header page at or before the seat; footer: the nearest footer page at
   // or after it (a multi-page PDF built from several purchases has one of each per purchase).

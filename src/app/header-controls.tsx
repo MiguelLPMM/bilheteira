@@ -1,8 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { useI18n } from "@/i18n/client";
-import { LOCALE_COOKIE, THEME_COOKIE } from "@/i18n/messages";
+import { LOCALE_COOKIE, THEME_COLORS, THEME_COOKIE } from "@/i18n/messages";
+import { saveLocale } from "./locale-actions";
 
 const YEAR = 60 * 60 * 24 * 365;
 const setCookie = (name: string, value: string) =>
@@ -20,6 +22,7 @@ export function LanguageToggle() {
       onClick={() => {
         setCookie(LOCALE_COOKIE, next);
         router.refresh();
+        void saveLocale(next); // also on my profile, for push notifications and my calendar feed
       }}
     >
       {next}
@@ -29,6 +32,15 @@ export function LanguageToggle() {
 
 export function ThemeToggle() {
   const { m } = useI18n();
+  // Until a theme is chosen, follow the device as it changes (e.g. automatic dark at night).
+  useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    const follow = () => {
+      if (!document.cookie.includes(`${THEME_COOKIE}=`)) document.documentElement.classList.toggle("dark", media.matches);
+    };
+    media.addEventListener("change", follow);
+    return () => media.removeEventListener("change", follow);
+  }, []);
   return (
     <button
       className="rounded px-2 py-1 hover:bg-card"
@@ -37,6 +49,11 @@ export function ThemeToggle() {
         const dark = !document.documentElement.classList.contains("dark");
         document.documentElement.classList.toggle("dark", dark);
         setCookie(THEME_COOKIE, dark ? "dark" : "light");
+        // Status bar colour too (both light/dark tags, in case they still follow the device).
+        document.querySelectorAll('meta[name="theme-color"]').forEach((el) => {
+          el.setAttribute("content", THEME_COLORS[dark ? "dark" : "light"]);
+          el.removeAttribute("media");
+        });
       }}
     >
       <span className="dark:hidden" title={m.nav.themeDark}>☾</span>

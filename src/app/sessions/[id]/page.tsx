@@ -118,7 +118,7 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
   const startMs = Date.parse(s.starts_at), endMs = s.ends_at ? Date.parse(s.ends_at) : null;
   const h = await headers();
   const pageUrl = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}/sessions/${id}`;
-  const googleUrl = googleCalendarUrl(sessionEvent(s, tickets, pageUrl));
+  const googleUrl = googleCalendarUrl(sessionEvent(s, tickets, pageUrl, locale));
   const showCheckIn = !!myAttendee && checkInOpen(startMs, endMs, nowMs());
   // Arrived here from the home page right before the session: show my ticket at once.
   const autoOpen = query.ticket === "1" && autoOpenWindow(startMs, endMs, nowMs());
