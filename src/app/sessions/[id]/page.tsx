@@ -126,6 +126,8 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
   // Back goes where I came from: history, a group page, or home.
   const from = typeof query.from === "string" ? query.from : "";
   const fromGroup = from.match(/^group-([0-9a-f-]{36})$/i)?.[1];
+  // Passed on to the manage page, so coming back from it still knows where I came from.
+  const fromQuery = from === "history" || fromGroup ? `?from=${from}` : "";
   const back =
     from === "history" ? { href: "/history", label: m.history.title }
     : fromGroup ? { href: `/groups/${fromGroup}`, label: m.nav.group }
@@ -149,7 +151,7 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
           <a href={`/sessions/${id}/calendar`} className="text-sm underline" download>{m.calendar.add}</a>
           <a href={googleUrl} target="_blank" rel="noreferrer" className="text-sm underline">{m.calendar.google} ↗</a>
           {host.data && (
-            <Link href={`/sessions/${id}/manage`} className={`${cls.ghost} border border-border`}>{m.session.manage}</Link>
+            <Link href={`/sessions/${id}/manage${fromQuery}`} className={`${cls.ghost} border border-border`}>{m.session.manage}</Link>
           )}
         </div>
         <div className="clear-both" />

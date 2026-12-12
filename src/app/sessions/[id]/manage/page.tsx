@@ -19,8 +19,11 @@ import { TicketUpload } from "../../ticket-upload";
 import { AccessLog } from "./access-log";
 import { SessionTime } from "@/components/session-time";
 
-export default async function ManageSessionPage({ params }: PageProps<"/sessions/[id]/manage">) {
+export default async function ManageSessionPage({ params, searchParams }: PageProps<"/sessions/[id]/manage">) {
   const { id } = await params;
+  // Where the session page was opened from (history or a group), kept for its back link.
+  const from = (await searchParams).from;
+  const fromQuery = typeof from === "string" && /^(history|group-[0-9a-f-]{36})$/i.test(from) ? `?from=${from}` : "";
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=/sessions/${id}/manage`);
   const supabase = await createClient();
@@ -122,7 +125,7 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
   const endsAt = s.ends_at ? new Date(s.ends_at) : null;
 
   return (
-    <Page title={s.film_title} back={<Link href={`/sessions/${id}`} className="text-sm text-muted hover:underline">← {m.session.backToSession}</Link>}>
+    <Page title={s.film_title} back={<Link href={`/sessions/${id}${fromQuery}`} className="text-sm text-muted hover:underline">← {m.session.backToSession}</Link>}>
       <Section title={m.session.details}>
         <div className={`${cls.card} space-y-1`}>
           {s.film_format && <p className={cls.muted}>{s.film_format}</p>}
