@@ -294,7 +294,7 @@ service no longer knows. Texts are in `src/lib/push/compose.ts` (Portuguese).
 notes have the room and the group's seats as ranges, not who sits where (`src/lib/session-event.ts`). The
 session page links to `/sessions/[id]/calendar` (one .ics event) and to a Google Calendar "add
 event" link. Each person also has a private feed, `/api/calendar/<token>.ics`, named "Cinema",
-with the sessions they're on the list of: subscribed once from the profile (Google link with
+with every session they're on the list of, past ones included: subscribed once from the profile (Google link with
 `cid=`, `webcal://` for Apple), it keeps every session in that one calendar. The token lives in
 `calendar_tokens` (no policies; `my_calendar_token`, `reset_calendar_token`).
 
