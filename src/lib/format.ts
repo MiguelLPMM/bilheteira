@@ -70,3 +70,8 @@ export function formatDay(d: Date, locale: Locale): string {
 export function formatPrice(cents: number, locale: Locale): string {
   return new Intl.NumberFormat(intl(locale), { style: "currency", currency: "EUR" }).format(cents / 100);
 }
+
+/** "21:30" (Lisbon time). */
+export function formatTime(d: Date): string {
+  return parts(d, "pt").time;
+}

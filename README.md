@@ -20,7 +20,8 @@ Auth, Storage) · pdf.js + pdf-lib for the tickets.
 | 5     | User: sessions, countdown, tickets, swaps, check-in | done |
 | 6     | Timeline: auto-open, hiding at 08:00, history, cleanup | done    |
 | 7     | PWA: install, offline tickets, screen kept on      | done        |
-| 8+    | Push, calendar, posters, Gmail import              |             |
+| 8     | Push notifications (8a done); calendar, posters, access log (8b) |   |
+| 9+    | Gmail import, polish                               |             |
 
 ## Getting started
 
@@ -252,6 +253,17 @@ before the start until the end jumps to my ticket (`AutoOpen` → `/sessions/[id
 which opens the viewer), once per app launch. After the cleanup the session page says the
 tickets were deleted.
 
+**Push notifications**: events write rows to `notifications` (an outbox) through database
+triggers: a seat given or taken (checked at commit, so a swap reads as one change), a swap
+proposed to me (or to the hosts when only an approver decides), my swap refused, being put on
+a list (once per session), and a reminder before the start (each person picks how long in the
+profile, `profiles.reminder_minutes`, default 60, 0 = none; `pg_cron` job `push-reminders`,
+every minute, with a preview of when the next one comes). Nobody is told about their own action. Inserting rows
+calls `POST /api/push/send` through `pg_net` (URL and secret from Supabase Vault: `app_url`,
+`cron_secret`), which sends them with `web-push` to the person's devices
+(`push_subscriptions`, turned on per device in the profile) and forgets devices the push
+service no longer knows. Texts are in `src/lib/push/compose.ts` (Portuguese).
+
 **App (PWA)**: `src/app/manifest.ts` + icons in `public/icons` make it installable (the home
 page shows an "Instalar" button where the browser offers one, and Safari instructions on
 iPhone). `public/sw.js` only handles page loads: with no network it shows `public/offline.html`.
@@ -273,6 +285,9 @@ those tickets on white. The ticket viewer and the offline page keep the screen o
 - **Keep-alive:** `vercel.json` schedules `GET /api/keep-alive` daily (06:00 UTC). It
   queries Supabase so the free project is never paused for inactivity. It needs
   `CRON_SECRET`, which Vercel sends as a Bearer token.
+- **Push:** set `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`
+  (generate the keys with `npx web-push generate-vapid-keys`), and in Supabase Vault
+  `app_url` (production URL) and `cron_secret` (same as `CRON_SECRET`).
 - **File cleanup:** `GET /api/cleanup` runs daily (04:30 UTC, same secret). It deletes the
   ticket and original PDFs of sessions that started more than 7 days ago, unless the session
   has "keep files" on (`src/lib/cleanup.ts`). The session, list and seats stay as history.

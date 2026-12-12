@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { messages } from "@/i18n/messages";
+import { composePush } from "./compose";
+
+const session = { film_title: "Odisseia", cinema: "Cinemas NOS Colombo", room: "Sala 3", starts_at: "2026-12-18T21:30:00Z", ends_at: null };
+
+describe("composePush", () => {
+  it("writes a seat message tagged per session, opening the session", () => {
+    const p = composePush({ kind: "seat_assigned", session_id: "s1", data: { seat: "H14" } }, session, messages.pt);
+    expect(p).toEqual({
+      title: "Lugar H14 · Odisseia",
+      body: "Tens o lugar H14 para sex, 18 dez, 21:30.",
+      url: "/sessions/s1",
+      tag: "seat:s1",
+    });
+  });
+
+  it("writes reminders with the start time (Lisbon)", () => {
+    const p = composePush({ kind: "reminder", session_id: "s1", data: {} }, session, messages.pt);
+    expect(p?.title).toBe("Odisseia começa às 21:30");
+    expect(p?.body).toBe("Cinemas NOS Colombo · Sala 3. Toca para abrir o bilhete.");
+  });
+
+  it("names both sides of a swap", () => {
+    const p = composePush(
+      { kind: "swap_proposed", session_id: "s1", data: { from: "Ana", to: "Rui", fromSeat: "H14", toSeat: "H15" } },
+      session,
+      messages.pt,
+    );
+    expect(p?.title).toBe("Ana quer trocar de lugar");
+    expect(p?.body).toBe("Odisseia: o teu H15 pelo H14.");
+  });
+
+  it("skips unknown kinds and missing sessions", () => {
+    expect(composePush({ kind: "nope", session_id: "s1", data: {} }, session, messages.pt)).toBeNull();
+    expect(composePush({ kind: "reminder", session_id: "s1", data: {} }, null, messages.pt)).toBeNull();
+  });
+});

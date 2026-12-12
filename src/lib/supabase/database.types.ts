@@ -233,6 +233,55 @@ export type Database = {
           },
         ]
       }
+      notifications: {
+        Row: {
+          created_at: string
+          data: NonNullable<Json>
+          dedupe: string | null
+          id: number
+          kind: string
+          profile_id: string
+          sent_at: string | null
+          session_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          data?: NonNullable<Json>
+          dedupe?: string | null
+          id?: never
+          kind: string
+          profile_id: string
+          sent_at?: string | null
+          session_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          data?: NonNullable<Json>
+          dedupe?: string | null
+          id?: never
+          kind?: string
+          profile_id?: string
+          sent_at?: string | null
+          session_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notifications_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profile_emails: {
         Row: {
           added_by: string | null
@@ -391,6 +440,7 @@ export type Database = {
           id: string
           is_guest: boolean
           last_name: string
+          reminder_minutes: number
         }
         ComputedFields: never
         Insert: {
@@ -401,6 +451,7 @@ export type Database = {
           id?: string
           is_guest?: boolean
           last_name: string
+          reminder_minutes?: number
         }
         Update: {
           created_at?: string
@@ -410,11 +461,48 @@ export type Database = {
           id?: string
           is_guest?: boolean
           last_name?: string
+          reminder_minutes?: number
         }
         Relationships: [
           {
             foreignKeyName: "profiles_created_by_fkey"
             columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      push_subscriptions: {
+        Row: {
+          auth: string
+          created_at: string
+          endpoint: string
+          id: string
+          p256dh: string
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          auth: string
+          created_at?: string
+          endpoint: string
+          id?: string
+          p256dh: string
+          profile_id: string
+        }
+        Update: {
+          auth?: string
+          created_at?: string
+          endpoint?: string
+          id?: string
+          p256dh?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "push_subscriptions_profile_id_fkey"
+            columns: ["profile_id"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -1183,6 +1271,10 @@ export type Database = {
         Args: { p_approve: boolean; p_email_id: string }
         Returns: undefined
       }
+      save_push_subscription: {
+        Args: { p_auth: string; p_endpoint: string; p_p256dh: string }
+        Returns: undefined
+      }
       save_session_list: {
         Args: { p_entries: Json; p_session_id: string }
         Returns: Json
@@ -1195,6 +1287,7 @@ export type Database = {
         Args: { p_name: string; p_profile_id: string }
         Returns: undefined
       }
+      set_reminder_minutes: { Args: { p_minutes: number }; Returns: undefined }
       set_session_group: {
         Args: { p_group_id: string; p_linked: boolean; p_session_id: string }
         Returns: undefined

@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { PushToggle } from "./push-toggle";
+import { ReminderForm } from "./reminder-form";
 import { getMessages } from "@/i18n/server";
 import { fmt } from "@/i18n/messages";
 import { getCurrentUser } from "@/lib/auth";
@@ -39,6 +41,7 @@ export default async function ProfilePage() {
       .order("created_at", { ascending: false }),
   ]);
 
+  const reminder = await reminderInfo(supabase, id);
   const myGroups = (groups.data ?? []).flatMap((g) => (g.group ? [{ id: g.group.id, name: g.group.name }] : []));
   const groupNames = (ids: string[]) =>
     ids.map((g) => myGroups.find((x) => x.id === g)?.name ?? m.profile.otherGroup).join(", ");
@@ -165,6 +168,11 @@ export default async function ProfilePage() {
         <CreateGroupForm />
       </Section>
 
+      <Section title={m.push.title} help={m.push.help}>
+        <PushToggle />
+        <ReminderForm initial={reminder.minutes} next={reminder.next} />
+      </Section>
+
       <Section title={m.profile.password} help={fmt(m.profile.passwordHelp, { email: user.email ?? "" })}>
         <PasswordForm />
       </Section>
@@ -211,6 +219,32 @@ function List({
       ))}
     </ul>
   );
+}
+
+/** My reminder setting and my next session (on its list), for the reminder preview. */
+async function reminderInfo(supabase: Awaited<ReturnType<typeof createClient>>, profileId: string) {
+  const [{ data: me }, { data: mine }] = await Promise.all([
+    supabase.from("profiles").select("reminder_minutes").eq("id", profileId).single(),
+    supabase.rpc("my_sessions"),
+  ]);
+  const { data: next } = mine?.length
+    ? await supabase
+        .from("sessions")
+        .select("film_title, starts_at, ends_at")
+        .in("id", mine as string[])
+        .gt("starts_at", new Date(nowMs()).toISOString())
+        .order("starts_at")
+        .limit(1)
+        .maybeSingle()
+    : { data: null };
+  return {
+    minutes: me?.reminder_minutes ?? 60,
+    next: next ? { film: next.film_title, startsAt: next.starts_at, endsAt: next.ends_at } : null,
+  };
+}
+
+function nowMs() {
+  return Date.now();
 }
 
 /** ISO time some days ago (request time; this page is dynamic). */
