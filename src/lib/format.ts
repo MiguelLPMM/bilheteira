@@ -51,14 +51,24 @@ function parts(d: Date, locale: Locale) {
  * "sex, 18 → sáb, 19 dez, 23:50 – 02:40", "dom, 31 mai → seg, 1 jun, 00:30 – 02:45".
  */
 export function formatSessionTime(startsAt: Date, endsAt: Date | null, locale: Locale): string {
+  const p = sessionTimeParts(startsAt, endsAt, locale);
+  const times = p.endTime ? `${p.startTime} – ${p.endTime}` : p.startTime;
+  return p.toDay ? `${p.fromDay} → ${p.toDay}, ${times}` : `${p.fromDay}, ${times}`;
+}
+
+/**
+ * The pieces of formatSessionTime, for layouts that put the day(s) and the times on separate
+ * lines: { fromDay: "sáb, 12", toDay: "dom, 13 dez", startTime: "23:40", endTime: "02:51" }.
+ * toDay is null for a session within one day (fromDay is then the full "qua, 16 dez").
+ */
+export function sessionTimeParts(startsAt: Date, endsAt: Date | null, locale: Locale) {
   const s = parts(startsAt, locale);
   const e = endsAt ? parts(endsAt, locale) : null;
-  const times = e ? `${s.time} – ${e.time}` : s.time;
-  if (!s.night && !(e && (e.night || e.date !== s.date))) return `${s.day}, ${times}`;
+  const base = { startTime: s.time, endTime: e?.time ?? null };
+  if (!s.night && !(e && (e.night || e.date !== s.date))) return { ...base, fromDay: s.day, toDay: null };
   const eve = s.night ? parts(new Date(startsAt.getTime() - 12 * 3600_000), locale) : s;
   const morning = parts(new Date(Date.parse(`${eve.date}T12:00:00Z`) + 24 * 3600_000), locale);
-  const first = eve.month === morning.month ? eve.weekdayDay : eve.day;
-  return `${first} → ${morning.day}, ${times}`;
+  return { ...base, fromDay: eve.month === morning.month ? eve.weekdayDay : eve.day, toDay: morning.day };
 }
 
 /** "sex, 17 dez" (Lisbon date). */

@@ -8,8 +8,8 @@ import { NoProfile } from "@/components/no-profile";
 import { InstallHint } from "@/components/pwa";
 import { AutoOpen } from "@/components/auto-open";
 import { autoOpenWindow, hiddenFrom } from "@/lib/timeline";
-import { formatSessionTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { SessionTime } from "@/components/session-time";
 
 export default async function Home() {
   const [m, user] = await Promise.all([getMessages(), getCurrentUser()]);
@@ -76,7 +76,7 @@ export default async function Home() {
           <p className="font-semibold">{c.film_title}</p>
           {c.film_format && <p className="text-xs text-muted">{c.film_format}</p>}
           <p className={cls.muted}>{c.cinema}{c.room ? ` · ${c.room}` : ""}</p>
-          <p className="text-sm">{formatSessionTime(new Date(c.starts_at), c.ends_at ? new Date(c.ends_at) : null, locale)}</p>
+          <SessionTime startsAt={c.starts_at} endsAt={c.ends_at} locale={locale} className="text-sm" />
         </div>
         {c.seats.length > 0 && (
           <div className="shrink-0 text-right">

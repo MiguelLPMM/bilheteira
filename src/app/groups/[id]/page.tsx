@@ -5,9 +5,9 @@ import { Page, Section, cls } from "@/components/ui";
 import { getLocale, getMessages } from "@/i18n/server";
 import { getAdminContext } from "@/lib/admin";
 import { getCurrentUser } from "@/lib/auth";
-import { formatSessionTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { hiddenFrom } from "@/lib/timeline";
+import { SessionTime } from "@/components/session-time";
 
 /** A group as a member sees it: its sessions I may see (upcoming, then past). */
 export default async function GroupPage({ params }: PageProps<"/groups/[id]">) {
@@ -20,7 +20,7 @@ export default async function GroupPage({ params }: PageProps<"/groups/[id]">) {
     // Sessions of this group I may see (RLS on sessions), newest first.
     supabase
       .from("session_groups")
-      .select("session:sessions(id, film_title, cinema, room, starts_at, ends_at)")
+      .select("session:sessions(id, film_title, cinema, room, starts_at, ends_at, poster_url)")
       .eq("group_id", id),
   ]);
   if (!group) notFound();
@@ -34,13 +34,17 @@ export default async function GroupPage({ params }: PageProps<"/groups/[id]">) {
 
   const row = (s: (typeof sessions)[number], countdown: boolean) => (
     <li key={s.id}>
-      <Link href={`/sessions/${s.id}`} className="block px-3 py-2 hover:bg-card">
-        <span className="font-medium">{s.film_title}</span>
-        <span className="block text-sm text-muted">
-          {formatSessionTime(new Date(s.starts_at), s.ends_at ? new Date(s.ends_at) : null, locale)} · {s.cinema}
-          {s.room ? ` · ${s.room}` : ""}
+      <Link href={`/sessions/${s.id}`} className="flex gap-3 px-3 py-2 hover:bg-card">
+        {s.poster_url && (
+          // eslint-disable-next-line @next/next/no-img-element -- TMDB image, already sized
+          <img src={s.poster_url} alt="" className="w-10 shrink-0 self-start rounded" loading="lazy" />
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="font-medium">{s.film_title}</span>
+          <SessionTime startsAt={s.starts_at} endsAt={s.ends_at} locale={locale} className="text-sm text-muted" />
+          <span className="block text-sm text-muted">{s.cinema}{s.room ? ` · ${s.room}` : ""}</span>
+          {countdown && <Countdown startsAt={s.starts_at} endsAt={s.ends_at} className="text-sm" />}
         </span>
-        {countdown && <Countdown startsAt={s.starts_at} endsAt={s.ends_at} className="text-sm" />}
       </Link>
     </li>
   );

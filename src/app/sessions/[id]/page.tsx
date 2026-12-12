@@ -9,13 +9,13 @@ import { getCurrentUser } from "@/lib/auth";
 import { googleCalendarUrl } from "@/lib/calendar";
 import { sessionEvent } from "@/lib/session-event";
 import { displayNames } from "@/lib/display-names";
-import { formatSessionTime } from "@/lib/format";
 import { seatGrid } from "@/lib/seat-grid";
 import { autoOpenWindow, checkInOpen } from "@/lib/timeline";
 import { createClient } from "@/lib/supabase/server";
 import { NOS_FILMS_URL } from "../nos-url";
 import { CheckInButton, SwapRequestItem } from "../session-people";
 import { type SeatCell, SeatPicker } from "../ticket-tools";
+import { SessionTime } from "@/components/session-time";
 
 export default async function SessionPage({ params, searchParams }: PageProps<"/sessions/[id]">) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
@@ -133,7 +133,7 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
         )}
         {s.film_format && <p className={cls.muted}>{s.film_format}</p>}
         <p>{s.cinema}{s.room ? ` · ${s.room}` : ""}</p>
-        <p className="font-medium">{formatSessionTime(new Date(s.starts_at), s.ends_at ? new Date(s.ends_at) : null, locale)}</p>
+        <SessionTime startsAt={s.starts_at} endsAt={s.ends_at} locale={locale} className="font-medium" />
         <Countdown startsAt={s.starts_at} endsAt={s.ends_at} className="block text-lg" />
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <a href={s.nos_url ?? NOS_FILMS_URL} target="_blank" rel="noreferrer" className="text-sm underline">

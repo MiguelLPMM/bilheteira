@@ -4,7 +4,7 @@ import { Page, Section, cls } from "@/components/ui";
 import { fmt } from "@/i18n/messages";
 import { getLocale, getMessages } from "@/i18n/server";
 import { getCurrentUser } from "@/lib/auth";
-import { formatPrice, formatSessionTime } from "@/lib/format";
+import { formatPrice } from "@/lib/format";
 import { effectivePrices } from "@/lib/prices";
 import { createClient } from "@/lib/supabase/server";
 import { type Candidate, normalizeName, personName } from "@/lib/match-names";
@@ -17,6 +17,7 @@ import { GuestActions, ListEditor, SeatSwap } from "../../session-list";
 import { PosterPicker } from "../../poster-picker";
 import { TicketUpload } from "../../ticket-upload";
 import { AccessLog } from "./access-log";
+import { SessionTime } from "@/components/session-time";
 
 export default async function ManageSessionPage({ params }: PageProps<"/sessions/[id]/manage">) {
   const { id } = await params;
@@ -126,7 +127,7 @@ export default async function ManageSessionPage({ params }: PageProps<"/sessions
         <div className={`${cls.card} space-y-1`}>
           {s.film_format && <p className={cls.muted}>{s.film_format}</p>}
           <p>{s.cinema}{s.room ? ` · ${s.room}` : ""}</p>
-          <p className="font-medium">{formatSessionTime(startsAt, endsAt, locale)}</p>
+          <SessionTime startsAt={startsAt} endsAt={endsAt} locale={locale} className="font-medium" />
           <a href={s.nos_url ?? NOS_FILMS_URL} target="_blank" rel="noreferrer" className="text-sm underline">
             {m.session.buyMore} ↗
           </a>

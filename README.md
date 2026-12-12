@@ -275,8 +275,10 @@ with the sessions they're on the list of: subscribed once from the profile (Goog
 
 **Posters** come from TMDB (`src/lib/tmdb.ts`, needs `TMDB_READ_TOKEN`): on the manage page
 hosts get the results for the title (whole title, then each part of NOS's "Original -
-Português") and pick one, search another name, or remove it. Shown on home cards and the
-session page. **Access log**: the manage page lists who viewed, downloaded, copied, shared or
+Português") and pick one, search another name, or remove it. Shown on home cards, the
+session page, history and group pages. Sessions of the same film share the poster (database
+triggers: a new session takes it from a same-title one; picking one fills the same-title
+sessions that have none); a host can still pick another for one session. **Access log**: the manage page lists who viewed, downloaded, copied, shared or
 saved offline which ticket, newest first.
 
 **Prices**: NOS prints the full price on every "(1=2)" ticket (Cartão NOS, WTF), but each

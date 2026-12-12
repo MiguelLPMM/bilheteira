@@ -5,11 +5,11 @@ import { useEffect, useState } from "react";
 import { Feedback, cls } from "@/components/ui";
 import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/messages";
-import { formatSessionTime } from "@/lib/format";
 import { DEFAULT_GMAIL_QUERY, GmailError, messagePdfs, requestGmailToken, searchMessages } from "@/lib/gmail";
 import { createClient } from "@/lib/supabase/client";
 import { selectionLabel } from "@/lib/tickets/group";
 import { readTicketPdfs, saveTickets, type ScreeningTickets } from "../../sessions/save-tickets";
+import { SessionTime } from "@/components/session-time";
 
 type Status = "new" | "join" | "done" | "hidden";
 interface Row {
@@ -246,8 +246,9 @@ export function GmailImport({ clientId, groups }: { clientId: string; groups: { 
                     <p className="font-medium">
                       {link ? <Link href={`/sessions/${link}`} className="hover:underline">{p.screening.title}</Link> : p.screening.title}
                     </p>
+                    <SessionTime startsAt={p.startsAt} endsAt={p.endsAt} locale={locale} className="text-muted" />
                     <p className="text-muted">
-                      {formatSessionTime(p.startsAt, p.endsAt, locale)} · {p.screening.cinema}
+                      {p.screening.cinema}
                       {isOver(p) ? ` · ${t.past}` : ""}
                     </p>
                     <p className="text-muted">

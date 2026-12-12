@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPrice, formatSessionTime } from "./format";
+import { formatPrice, formatSessionTime, sessionTimeParts } from "./format";
 import { lisbonToDate } from "./tickets/time";
 
 const at = (date: string, time: string) => lisbonToDate(date, time);
@@ -32,4 +32,17 @@ describe("formatSessionTime", () => {
 
 it("formatPrice", () => {
   expect(formatPrice(1090, "pt").replace(/\s/g, " ")).toBe("10,90 €");
+});
+
+describe("sessionTimeParts", () => {
+  it("one day: full day, no second day", () => {
+    expect(sessionTimeParts(at("2026-12-16", "20:10"), at("2026-12-16", "23:10"), "pt")).toEqual({
+      fromDay: "qua, 16 dez", toDay: null, startTime: "20:10", endTime: "23:10",
+    });
+  });
+  it("across midnight: both days", () => {
+    expect(sessionTimeParts(at("2026-12-12", "23:40"), at("2026-12-13", "02:51"), "pt")).toEqual({
+      fromDay: "sáb, 12", toDay: "dom, 13 dez", startTime: "23:40", endTime: "02:51",
+    });
+  });
 });

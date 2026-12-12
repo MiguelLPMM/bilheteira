@@ -11,6 +11,7 @@ import { effectivePrices } from "@/lib/prices";
 import { createClient } from "@/lib/supabase/client";
 import { isNosUrl } from "./nos-url";
 import { readTicketPdfs, saveTickets, seatKey, type ScreeningTickets } from "./save-tickets";
+import { SessionTime } from "@/components/session-time";
 
 interface Target {
   id: string;
@@ -182,7 +183,7 @@ export function TicketUpload({ groups, target }: { groups: { id: string; name: s
             <p className={cls.muted}>
               {prep.screening.cinema} · {prep.screening.room}
             </p>
-            <p className="text-sm">{formatSessionTime(prep.startsAt, prep.endsAt, locale)}</p>
+            <SessionTime startsAt={prep.startsAt} endsAt={prep.endsAt} locale={locale} className="text-sm" />
           </div>
 
           <table className="w-full text-left text-sm">
