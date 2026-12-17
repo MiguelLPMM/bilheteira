@@ -631,7 +631,8 @@ describe("creating sessions from ticket PDFs", () => {
       const novaAtt = ok(await service.from("attendees").select("id, profile_id, match_status").eq("session_id", sid).eq("raw_name", "Nova").single());
       const guest = ok(await service.from("profiles").select("id, first_name, last_name, is_guest").eq("id", novaAtt.profile_id!).single());
       expect(guest).toMatchObject({ first_name: "", last_name: "", is_guest: true }); // just a nickname
-      expect(ok(await service.from("profile_nicknames").select("nickname").eq("profile_id", guest.id))).toEqual([{ nickname: "Nova" }]);
+      // The typed name is the guest's nickname in the session's group, not everywhere.
+      expect(ok(await service.from("profile_nicknames").select("nickname, group_id").eq("profile_id", guest.id))).toEqual([{ nickname: "Nova", group_id: groupId }]);
       expect(novaAtt.match_status).toBe("guest");
       expect(ok(await service.from("group_members").select("group_id").eq("profile_id", guest.id))).toEqual([{ group_id: groupId }]);
       const contact = await as.admin.rpc("admin_add_contact", { p_profile_id: guest.id, p_kind: "phone", p_value: "+351 977 777 777", p_group_id: groupId });
@@ -667,7 +668,8 @@ describe("creating sessions from ticket PDFs", () => {
       const carlIn2 = ok(await service.from("attendees").select("raw_name, match_status").eq("session_id", sid2).eq("profile_id", profileOf.carl));
       expect(carlIn2).toEqual([{ raw_name: "Nova", match_status: "matched" }]);
       const carlNicks = ok(await service.from("profile_nicknames").select("nickname, group_id").eq("profile_id", profileOf.carl));
-      expect(carlNicks).toContainEqual({ nickname: "Nova", group_id: null });
+      expect(carlNicks).toContainEqual({ nickname: "Nova", group_id: groupId });
+      expect(carlNicks).not.toContainEqual({ nickname: "Nova", group_id: null });
 
       // Another guest made into a real profile.
       ok(await save([{ name: "Tia Rosa", profile_id: null }, { name: "Carl", profile_id: profileOf.carl }]));
@@ -677,6 +679,7 @@ describe("creating sessions from ticket PDFs", () => {
       ok(await as.admin.rpc("make_profile_real", { p_profile_id: rosa, p_first: "Rosa", p_last: `Silva ${run}` }));
       profileOf.rosa = rosa;
       expect(ok(await service.from("profiles").select("is_guest").eq("id", rosa).single()).is_guest).toBe(false);
+      expect(ok(await service.from("profile_nicknames").select("nickname, group_id").eq("profile_id", rosa))).toEqual([{ nickname: "Tia Rosa", group_id: groupId }]);
       ok(await as.admin.rpc("admin_add_contact", { p_profile_id: rosa, p_kind: "phone", p_value: "+351 977 777 777", p_group_id: groupId }));
 
       // With the group's admins_auto_host off, an admin put on a list is not made host.

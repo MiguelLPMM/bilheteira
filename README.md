@@ -66,7 +66,7 @@ for a custom selection, copy to clipboard and share. It returns 404 in productio
 | `src/app/sessions/`       | New session from NOS PDFs (`new/`), session management (`[id]/manage/`): tickets, add PDFs, NOS link, groups, hosts, visibility, delete |
 | `src/lib/format.ts`       | Session date/time (both days written out when it runs past midnight) and prices |
 | `src/lib/admin.ts`        | `getAdminContext()` / `requireAdmin()`: which groups the user administers |
-| `src/lib/match-names.ts`  | Cleans typed names (emojis, numbering) and matches them to profiles (main nickname, full name, other nicknames, first name, surname; case/accent-insensitive; several matches → ask) |
+| `src/lib/match-names.ts`  | Cleans typed names (emojis, numbering) and matches them to profiles (names someone is called by — main nickname/display name, full name, other nicknames — beat a bare first name or surname; case/accent-insensitive; several matches in the winning tier → ask) |
 | `src/lib/people-csv.ts`   | Reads a people list exported from Excel/Sheets as CSV (PT or EN headers, `;` or `,`) |
 | `src/components/ui.tsx`   | Shared styles and small layout pieces |
 | `src/proxy.ts`            | Refreshes the Supabase login cookie on every request (no permission checks here) |
@@ -215,7 +215,8 @@ matched in the browser (`src/lib/match-names.ts`) against members of the session
 lines that match several people or nobody must be resolved (a person, or a new guest) before
 saving. A *guest* is a profile too (`profiles.is_guest`): a name and/or nicknames (all
 optional, but at least one), no emails/phones, no login. A new guest from a list is stored as a
-nickname and joins the session's groups, so the name matches next time. Adding people (form or
+nickname in each of the session's groups (not everywhere) and joins them, so the name matches
+next time there; making the guest a real person or merging it keeps those nicknames per group. Adding people (form or
 CSV) without first and last name also makes guests; their emails/phones are reported as not
 kept. `save_session_list` keeps every seat already given: removed people free theirs,
 newcomers take the first free seats in ticket order (row, then seat), and more people than

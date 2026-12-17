@@ -49,25 +49,31 @@ export function parseNameList(text: string): string[] {
 }
 
 /**
- * Match one name against everyone, in this order: main nickname, first + last name, other
- * nicknames, first name, last name. Not greedy: everyone found by any rule counts, so one
- * person → matched, several → ambiguous (options ordered by the rule that found them).
+ * Match one name against everyone. Names someone is called by come first: main nickname (the
+ * display name, if any), first + last name, other nicknames. Only if none of those finds
+ * anybody do bare parts of a name count: first name, then last name. Within a tier it is not
+ * greedy: one person → matched, several → ambiguous (options ordered by the rule that found
+ * them). So "Pereira" goes to whoever is called that, not to everyone with that surname.
  */
 export function matchName(name: string, candidates: Candidate[]): NameMatch {
   const n = normalizeName(name);
   if (!n) return { status: "unmatched" };
   const is = (s: string) => normalizeName(s) === n;
-  const rules: ((c: Candidate) => boolean)[] = [
-    (c) => c.nicknames.length > 0 && is(c.nicknames[0]),
-    (c) => is(`${c.firstName} ${c.lastName}`),
-    (c) => c.nicknames.slice(1).some(is),
-    (c) => is(c.firstName),
-    (c) => is(c.lastName),
+  type Rule = (c: Candidate) => boolean;
+  const tiers: Rule[][] = [
+    [
+      (c) => c.nicknames.length > 0 && is(c.nicknames[0]),
+      (c) => is(`${c.firstName} ${c.lastName}`),
+      (c) => c.nicknames.slice(1).some(is),
+    ],
+    [(c) => is(c.firstName), (c) => is(c.lastName)],
   ];
-  const hits: string[] = [];
-  for (const rule of rules) for (const c of candidates) if (rule(c) && !hits.includes(c.id)) hits.push(c.id);
-  if (hits.length === 1) return { status: "matched", profileId: hits[0] };
-  if (hits.length > 1) return { status: "ambiguous", options: hits };
+  for (const rules of tiers) {
+    const hits: string[] = [];
+    for (const rule of rules) for (const c of candidates) if (rule(c) && !hits.includes(c.id)) hits.push(c.id);
+    if (hits.length === 1) return { status: "matched", profileId: hits[0] };
+    if (hits.length > 1) return { status: "ambiguous", options: hits };
+  }
   return { status: "unmatched" };
 }
 

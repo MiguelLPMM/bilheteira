@@ -49,9 +49,22 @@ describe("names", () => {
     });
   });
 
-  it("is not greedy: anyone found by any rule makes it ambiguous", () => {
-    // José's nickname and Zé Mendes's first name: ask, nickname first.
-    expect(matchName("ze", people)).toEqual({ status: "ambiguous", options: ["jose", "ze"] });
+  it("a name someone is called by beats a bare first name or surname", () => {
+    // José is called Zé; Zé Mendes only has it as a first name.
+    expect(matchName("ze", people)).toEqual({ status: "matched", profileId: "jose" });
+    // Beatriz shows as "Pereira" (display name = main nickname); Francisca only has the surname.
+    const pereiras: Candidate[] = [
+      { id: "beatriz", firstName: "Beatriz", lastName: "Pereira", nicknames: ["Pereira"] },
+      { id: "francisca", firstName: "Francisca", lastName: "Pereira", nicknames: ["Kika"] },
+    ];
+    expect(matchName("Pereira", pereiras)).toEqual({ status: "matched", profileId: "beatriz" });
+    expect(matchName("Pereira", pereiras.map((p) => ({ ...p, nicknames: [] })))).toEqual({
+      status: "ambiguous",
+      options: ["beatriz", "francisca"],
+    });
+  });
+
+  it("is not greedy within a tier: several people found makes it ambiguous", () => {
     expect(matchName("Ana", people)).toEqual({ status: "ambiguous", options: ["ana-s", "ana-c"] });
     // Main nickname before someone's other nickname.
     const two: Candidate[] = [
