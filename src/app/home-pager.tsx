@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/i18n/client";
+import { useCloseOnBack } from "@/lib/use-close-on-back";
 import { TicketViewer, useWakeLock } from "./sessions/ticket-tools";
 import { ticketFiles } from "./sessions/ticket-files";
 
@@ -29,6 +30,9 @@ export function HomePager({ ticket, children }: { ticket: PagerTicket | null; ch
     el.scrollTo({ left: i * el.clientWidth, behavior: smooth ? "smooth" : "instant" });
     if (i === 1) window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "instant" });
   };
+
+  // Back on the ticket page returns to Home instead of closing the app.
+  useCloseOnBack(pane === 1, () => goTo(0));
 
   const sessionId = ticket?.sessionId;
   useEffect(() => {

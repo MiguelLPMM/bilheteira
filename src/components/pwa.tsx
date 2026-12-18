@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { offlineTickets, type OfflineTicket } from "@/app/sessions/offline";
 import { useI18n } from "@/i18n/client";
 import { canOfferPush, turnOnPush } from "@/lib/push/browser";
@@ -18,6 +19,7 @@ type Stored = Omit<OfflineTicket, "url">;
  * everything is wiped when nobody is logged in.
  */
 export function PwaClient({ loggedIn }: { loggedIn: boolean }) {
+  useBackUpOnLaunch();
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(() => {});
     if (!("caches" in window)) return;
@@ -52,6 +54,55 @@ async function syncTickets() {
   const keep = new Set(kept.map((t) => imageKey(t.ticketId)));
   for (const t of old) if (!keep.has(imageKey(t.ticketId))) await cache.delete(imageKey(t.ticketId));
   await cache.put(INDEX, new Response(JSON.stringify(kept), { headers: { "Content-Type": "application/json" } }));
+}
+
+const LAUNCH = "bilheteiraLaunch";
+let launchChecked = false;
+
+/** Put a marked copy of this page underneath it in the history. */
+function addUpStep() {
+  // Next.js keeps its own data in history.state: keep it in both entries.
+  const state = history.state as Record<string, unknown> | null;
+  history.replaceState({ ...state, [LAUNCH]: true }, "");
+  history.pushState({ ...state }, "", location.href);
+}
+
+/**
+ * The installed app opened straight on an inner page (a notification, a shared link) has
+ * nothing to go back to, so the back gesture would close it. Put a step underneath: going back
+ * to it opens where the page's "←" link points, or Home, and that page gets a step of its own,
+ * so back climbs up like breadcrumbs until Home (then the app closes, as usual).
+ */
+function useBackUpOnLaunch() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const climbing = useRef(false);
+
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      if (!(e.state as Record<string, unknown> | null)?.[LAUNCH]) return;
+      // Hidden earlier pages stay in the DOM: take the visible page's link.
+      const up = [...document.querySelectorAll<HTMLAnchorElement>("[data-up] a")].find((a) => a.checkVisibility());
+      const raw = up?.getAttribute("href") ?? "/";
+      const href = raw.startsWith("/") ? raw : "/";
+      climbing.current = href !== "/";
+      // After Next.js has handled this same back step (it would undo an immediate replace).
+      setTimeout(() => router.replace(href), 0);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [router]);
+
+  useEffect(() => {
+    if (!launchChecked) {
+      launchChecked = true;
+      const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
+      if (standalone && pathname !== "/" && history.length === 1) addUpStep();
+    } else if (climbing.current && pathname !== "/") {
+      climbing.current = false;
+      addUpStep();
+    }
+  }, [pathname]);
 }
 
 // The install prompt can fire before any component mounts, so catch it here.

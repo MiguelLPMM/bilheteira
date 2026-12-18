@@ -346,7 +346,11 @@ their seats cut like an upload. The save step is shared with the upload form
 page shows an "Instalar" button where the browser offers one, and Safari instructions on
 iPhone; once that's done or not needed, a card offers to turn notifications on for the device
 where they're supported and not on or refused yet — "Agora não" hides either card for good).
-`public/sw.js` only handles page loads: with no network it shows `public/offline.html`.
+**Back gesture** (Android): the menu and the ticket page close with it (`useCloseOnBack`, the
+browser's CloseWatcher) instead of leaving the page, and the installed app opened straight on
+an inner page (a notification) gets a step underneath: back goes where the page's "←" link
+points (`Page` marks it `data-up`), and from there up again, like breadcrumbs, until Home —
+only then does back close the app (`PwaClient`). `public/sw.js` only handles page loads: with no network it shows `public/offline.html`.
 On every app load, `PwaClient` (root layout) saves my own tickets for sessions that haven't
 ended into Cache Storage (`bilheteira-tickets`), through the `offlineTickets` action: only new
 or replaced tickets are downloaded and logged (`access_log` action `offline`), ended or lost

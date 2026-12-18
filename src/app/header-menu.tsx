@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/i18n/client";
+import { useCloseOnBack } from "@/lib/use-close-on-back";
 
 /** Burger button and the side menu it slides in (Sessions, Groups, Admin, Profile). */
 export function NavDrawer({ isAdmin, waiting, invites }: { isAdmin: boolean; waiting: number; invites: number }) {
@@ -26,6 +27,8 @@ export function NavDrawer({ isAdmin, waiting, invites }: { isAdmin: boolean; wai
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
+  // The phone's back gesture closes the menu rather than leaving the page.
+  useCloseOnBack(open, () => setOpen(false));
 
   const items = [
     { href: "/sessions", label: m.nav.sessions, active: pathname.startsWith("/sessions") || pathname === "/history" },

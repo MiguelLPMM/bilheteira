@@ -16,7 +16,8 @@ export const cls = {
 export function Page({ title, back, children }: { title: string; back?: React.ReactNode; children: React.ReactNode }) {
   return (
     <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
-      {back}
+      {/* data-up: where the back gesture goes when the app was opened straight on this page. */}
+      {back && <div data-up>{back}</div>}
       <h1 className="text-2xl font-bold">{title}</h1>
       {children}
     </main>
