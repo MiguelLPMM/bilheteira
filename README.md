@@ -346,6 +346,10 @@ their seats cut like an upload. The save step is shared with the upload form
 page shows an "Instalar" button where the browser offers one, and Safari instructions on
 iPhone; once that's done or not needed, a card offers to turn notifications on for the device
 where they're supported and not on or refused yet — "Agora não" hides either card for good).
+**Coming back to the app**: phones resume it as it was left, so the home page fetches itself
+again when it comes back into view after more than a minute away (`RefreshOnReturn`);
+finished sessions leave (08:00 the morning after) and new ones show up.
+
 **Back gesture** (Android): the menu and the ticket page close with it (`useCloseOnBack`, the
 browser's CloseWatcher) instead of leaving the page, and the installed app opened straight on
 an inner page (a notification) gets a step underneath: back goes where the page's "←" link

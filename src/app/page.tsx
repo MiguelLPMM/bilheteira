@@ -6,6 +6,7 @@ import { fmt } from "@/i18n/messages";
 import { getCurrentUser } from "@/lib/auth";
 import { NoProfile } from "@/components/no-profile";
 import { InstallHint, NotifyHint } from "@/components/pwa";
+import { RefreshOnReturn } from "@/components/refresh-on-return";
 import { autoOpenWindow, hiddenFrom } from "@/lib/timeline";
 import { createClient } from "@/lib/supabase/server";
 import { SessionTime } from "@/components/session-time";
@@ -133,6 +134,7 @@ export default async function Home() {
             <Link href="/sessions/new" className={cls.button}>{m.session.newButton}</Link>
           )}
         </div>
+        <RefreshOnReturn />
         <InstallHint />
         <NotifyHint />
         {cards.length === 0 && <p className="text-muted">{m.home.sessionsSoon}</p>}
