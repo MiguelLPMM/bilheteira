@@ -37,6 +37,11 @@ describe("composePush", () => {
     expect(p?.body).toBe("Odisseia: o teu H15 pelo H14.");
   });
 
+  it("announces a new session, opening it", () => {
+    const p = composePush({ kind: "new_session", session_id: "s1", data: {} }, session, messages.pt);
+    expect(p).toMatchObject({ title: "Nova sessão · Odisseia", body: "sex, 18 dez, 21:30 · Cinemas NOS Colombo · Sala 3", url: "/sessions/s1" });
+  });
+
   it("invites to a group without a session, opening the groups page", () => {
     const p = composePush({ kind: "group_invite", session_id: null, data: { group: "Cinéfilos", by: "Ana" } }, null, messages.pt);
     expect(p).toMatchObject({ title: "Convite para Cinéfilos", body: "Ana convidou-te para o grupo Cinéfilos.", url: "/groups" });

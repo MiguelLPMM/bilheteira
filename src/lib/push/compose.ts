@@ -29,6 +29,7 @@ export function composePush(n: OutboxRow, s: SessionInfo | null, m: Messages, lo
     seat_assigned: [m.push.seatAssigned, m.push.seatAssignedBody],
     seat_removed: [m.push.seatRemoved, m.push.seatRemovedBody],
     listed: [m.push.listed, m.push.listedBody],
+    new_session: [m.push.newSession, m.push.newSessionBody],
     swap_proposed: [m.push.swapProposed, m.push.swapProposedBody],
     swap_approval: [m.push.swapApproval, m.push.swapApprovalBody],
     swap_rejected: [m.push.swapRejected, m.push.swapRejectedBody],

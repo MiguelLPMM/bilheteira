@@ -994,3 +994,37 @@ describe("side doors", () => {
     ok(await service.from("sessions").update({ nos_url: null, poster_url: null }).eq("id", sessionId));
   });
 });
+
+describe("new session notifications", () => {
+  it("a future session tells its groups' members once, not its hosts; past ones stay quiet", async () => {
+    const made: string[] = [];
+    const notes = async (sid: string) =>
+      ok(await service.from("notifications").select("profile_id").eq("session_id", sid).eq("kind", "new_session")).map((n) => n.profile_id).sort();
+    const make = (title: string, starts: string) => as.admin.rpc("create_session", {
+      p_session: { film_title: `${title} ${run}`, cinema: "Cinemas NOS Test", starts_at: starts, ends_at: null },
+      p_group_ids: [groupId],
+    });
+    try {
+      // Everyone in G who isn't a guest, except admin, who creates it.
+      const members = ok(await service.from("group_members").select("profile_id, profile:profiles!inner(is_guest)").eq("group_id", groupId).eq("profile.is_guest", false));
+      const expected = members.map((m) => m.profile_id).filter((p) => p !== profileOf.admin).sort();
+      expect(expected).toEqual(expect.arrayContaining([profileOf.bea, profileOf.carl]));
+      const future = ok(await make("Nova", "2031-01-01T20:00:00Z"));
+      made.push(future);
+      expect(await notes(future)).toEqual(expected);
+      // Linking the same group again (or another one with the same people) doesn't repeat it,
+      // and the hosts (admin) still aren't told, whoever links it.
+      ok(await service.from("session_groups").delete().eq("session_id", future).eq("group_id", groupId));
+      ok(await service.from("session_groups").insert({ session_id: future, group_id: groupId }));
+      expect(await notes(future)).toEqual(expected);
+      const past = ok(await make("Velha", "2020-01-01T20:00:00Z"));
+      made.push(past);
+      expect(await notes(past)).toEqual([]);
+    } finally {
+      for (const sid of made) {
+        await service.from("notifications").delete().eq("session_id", sid);
+        await service.from("sessions").delete().eq("id", sid);
+      }
+    }
+  });
+});

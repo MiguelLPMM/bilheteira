@@ -299,7 +299,10 @@ server renders it. Cards and rows (home and group pages too) show how many ticke
 **Push notifications**: events write rows to `notifications` (an outbox) through database
 triggers: a seat given or taken (checked at commit, so a swap reads as one change), a swap
 proposed to me (or to the hosts when only an approver decides), my swap refused, being put on
-a list (once per session), and a reminder before the start (each person picks how long in the
+a list (once per session), a new session in one of my groups (when a future session is linked
+to the group and its members may see it; once per person and session; not for guests or the
+session's hosts), a
+group invite, and a reminder before the start (each person picks how long in the
 profile, `profiles.reminder_minutes`, default 60, 0 = none; `pg_cron` job `push-reminders`,
 every minute, with a preview of when the next one comes). Nobody is told about their own action. Inserting rows
 calls `POST /api/push/send` through `pg_net` (URL and secret from Supabase Vault: `app_url`,
