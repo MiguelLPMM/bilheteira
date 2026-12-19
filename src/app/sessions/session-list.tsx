@@ -5,7 +5,7 @@ import { Feedback, cls } from "@/components/ui";
 import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/messages";
 import { formatSessionTime } from "@/lib/format";
-import { type Candidate, matchName, normalizeName, parseNameList, personName } from "@/lib/match-names";
+import { type Candidate, matchName, normalizeName, parseMarkedList, personName } from "@/lib/match-names";
 import { errorText } from "../admin/admin-forms";
 import { type MergeConflict, makeProfileReal, mergeConflicts, mergeProfiles, saveSessionList, swapSeats } from "./actions";
 
@@ -51,12 +51,12 @@ export function ListEditor({
     [candidates],
   );
 
-  const lines = parseNameList(text).map((name) => {
+  const lines = parseMarkedList(text).map(({ name, paid }) => {
     const key = normalizeName(name);
     const match = matchName(name, candidates);
     const auto = match.status === "matched" ? match.profileId : "";
     const choice = choices[key] ?? previous[key] ?? auto;
-    return { name, key, match, choice };
+    return { name, paid, key, match, choice };
   });
   const used = new Map<string, number>();
   for (const l of lines) if (l.choice && l.choice !== GUEST) used.set(l.choice, (used.get(l.choice) ?? 0) + 1);
@@ -70,7 +70,7 @@ export function ListEditor({
       setSuccess("");
       const r = await saveSessionList(
         sessionId,
-        lines.map((l) => ({ name: l.name, profile_id: l.choice === GUEST ? null : l.choice })),
+        lines.map((l) => ({ name: l.name, profile_id: l.choice === GUEST ? null : l.choice, paid: l.paid })),
       );
       if (!r.ok) return setError(errorText(r.error, m));
       setError("");
@@ -98,7 +98,10 @@ export function ListEditor({
             return (
               <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                 <span className="w-6 text-right text-muted">{i + 1}.</span>
-                <span className="min-w-24 font-medium">{l.name}</span>
+                <span className="min-w-24 font-medium">
+                  {l.name}
+                  {l.paid && <span className="ml-1.5 text-xs font-normal text-green-700 dark:text-green-400">{m.pay.paid}</span>}
+                </span>
                 <select
                   aria-label={l.name}
                   className={`${cls.input} w-auto max-w-full py-1 ${flagged ? "border-amber-500" : ""}`}

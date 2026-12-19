@@ -96,6 +96,8 @@ export type Database = {
           id: string
           list_id: string
           match_status: Database["public"]["Enums"]["match_status"]
+          paid_at: string | null
+          paid_marked_by: string | null
           position: number
           profile_id: string | null
           raw_name: string
@@ -108,6 +110,8 @@ export type Database = {
           id?: string
           list_id: string
           match_status?: Database["public"]["Enums"]["match_status"]
+          paid_at?: string | null
+          paid_marked_by?: string | null
           position: number
           profile_id?: string | null
           raw_name: string
@@ -119,6 +123,8 @@ export type Database = {
           id?: string
           list_id?: string
           match_status?: Database["public"]["Enums"]["match_status"]
+          paid_at?: string | null
+          paid_marked_by?: string | null
           position?: number
           profile_id?: string | null
           raw_name?: string
@@ -130,6 +136,13 @@ export type Database = {
             columns: ["list_id"]
             isOneToOne: false
             referencedRelation: "session_lists"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attendees_paid_marked_by_fkey"
+            columns: ["paid_marked_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
           {
@@ -352,6 +365,33 @@ export type Database = {
             columns: ["session_id"]
             isOneToOne: false
             referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      payment_settings: {
+        Row: {
+          mbway_phone: string | null
+          profile_id: string
+          revolut_username: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          mbway_phone?: string | null
+          profile_id: string
+          revolut_username?: string | null
+        }
+        Update: {
+          mbway_phone?: string | null
+          profile_id?: string
+          revolut_username?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payment_settings_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -1105,6 +1145,7 @@ export type Database = {
         Row: {
           assigned_at: string | null
           attendee_id: string | null
+          buyer_id: string | null
           created_at: string
           crop_top: number
           id: string
@@ -1123,6 +1164,7 @@ export type Database = {
         Insert: {
           assigned_at?: string | null
           attendee_id?: string | null
+          buyer_id?: string | null
           created_at?: string
           crop_top: number
           id?: string
@@ -1140,6 +1182,7 @@ export type Database = {
         Update: {
           assigned_at?: string | null
           attendee_id?: string | null
+          buyer_id?: string | null
           created_at?: string
           crop_top?: number
           id?: string
@@ -1160,6 +1203,13 @@ export type Database = {
             columns: ["attendee_id"]
             isOneToOne: true
             referencedRelation: "attendees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tickets_buyer_id_fkey"
+            columns: ["buyer_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
           {
@@ -1293,6 +1343,21 @@ export type Database = {
         Args: { p_from: string; p_into: string }
         Returns: number
       }
+      money_rows: {
+        Args: { p_session_ids?: string[] }
+        Returns: {
+          attendee_id: string
+          buyer_id: string
+          buyer_name: string
+          paid: boolean
+          person_name: string
+          price_cents: number
+          profile_id: string
+          session_id: string
+          ticket_id: string
+          ticket_type: string
+        }[]
+      }
       my_admin_groups: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1363,6 +1428,14 @@ export type Database = {
         }
       }
       my_sessions: { Args: Record<PropertyKey, never>; Returns: string[] }
+      payment_details: {
+        Args: { p_profile_ids: string[] }
+        Returns: {
+          mbway_phone: string
+          profile_id: string
+          revolut_username: string
+        }[]
+      }
       profile_has_login: { Args: { p_profile_id: string }; Returns: boolean }
       request_removal: { Args: { p_id: string; p_kind: string }; Returns: Json }
       request_swap: {
@@ -1402,6 +1475,14 @@ export type Database = {
         Returns: undefined
       }
       set_my_locale: { Args: { p_locale: string }; Returns: undefined }
+      set_paid: {
+        Args: { p_attendee_ids: string[]; p_paid: boolean }
+        Returns: number
+      }
+      set_payment_details: {
+        Args: { p_mbway: string; p_revolut: string }
+        Returns: undefined
+      }
       set_reminder_minutes: { Args: { p_minutes: number }; Returns: undefined }
       set_session_group: {
         Args: { p_group_id: string; p_linked: boolean; p_session_id: string }

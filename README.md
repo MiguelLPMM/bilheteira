@@ -332,6 +332,22 @@ pair costs one price. `src/lib/prices.ts` works out what each seat cost when pri
 they paid (one price per pair plus the other tickets) is split evenly over all their seats;
 purchases without 1=2 keep the printed prices.
 
+**Payments**: each seat is paid back to whoever bought it — the person who uploaded its PDF,
+unless a host picks someone else on the manage page ("Comprado por", `tickets.buyer_id`; it
+must be a host or someone on the list). `money_rows` gives the seats, prices and buyers of my
+sessions and `src/lib/debts.ts` works out who owes whom: a buyer owes nothing for their own
+seats, and two people sitting on each other's tickets only pay the difference. Each person on a
+list is paid up or not (`attendees.paid_at`): the person they owe (or a host) ticks it
+(`set_paid`), and a "✅" next to a name on the typed list marks it at once. The session page
+shows my debt, what I'm owed and, for hosts, everyone's; `/payments` (menu) lists all my debts
+and pays each person everything at once. Paying picks whose seats (mine, plus others'
+owed to the same person; on `/payments` those only show after "Pagar também por outras pessoas"), then opens `revolut.me/<user>` (the message saying who it's for
+is copied first; Revolut can't be prefilled) or the MB WAY app (Android), with buttons to copy
+the amount, number and message (the buttons show the apps' marks, `public/brands`, cropped from their logos on
+Wikimedia Commons). Revolut username and MB WAY number (empty = the person's
+first phone) are set in the profile and live in `payment_settings`, read only by their owner;
+others get them through `payment_details`, and only for people they owe.
+
 **Gmail import** (`/admin/gmail`, site admins): Google's token client asks for read-only
 Gmail access in the browser (`src/lib/gmail.ts`); the short-lived token is never stored or
 sent to the server. The page searches Gmail (default `"Cinemas NOS" has:attachment

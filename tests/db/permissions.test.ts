@@ -1028,3 +1028,70 @@ describe("new session notifications", () => {
     }
   });
 });
+
+describe("payments", () => {
+  it("buyers and hosts tick payments; details only reach people who owe; ✅ on the list means paid", async () => {
+    const sid = ok(await as.admin.rpc("create_session", {
+      p_session: { film_title: `Pay ${run}`, cinema: "Cinemas NOS Test", starts_at: "2031-02-01T20:00:00Z", ends_at: null },
+      p_group_ids: [groupId],
+    }));
+    try {
+      ok(await as.admin.rpc("add_session_tickets", {
+        p_session_id: sid,
+        p_files: [{ sha256: "abc" }],
+        p_tickets: [1, 2, 3].map((n) => ({ nos_uuid: `${run}-pay-${n}`, row: "P", seat: n, ticket_type: "Normal", price_cents: 750, page: 0, top: 210, sha256: "abc" })),
+      }));
+      // Carl has ✅ on the typed list: already paid.
+      ok(await as.admin.rpc("save_session_list", { p_session_id: sid, p_entries: [
+        { name: "Bea", profile_id: profileOf.bea },
+        { name: "Carl", profile_id: profileOf.carl, paid: true },
+        { name: `Guest ${run}`, profile_id: null },
+      ] }));
+      const att = Object.fromEntries(ok(await service.from("attendees").select("id, raw_name, paid_at").eq("session_id", sid)).map((a) => [a.raw_name, a]));
+      expect(att.Carl.paid_at).not.toBeNull();
+      expect(att.Bea.paid_at).toBeNull();
+      const seatOf = Object.fromEntries(ok(await service.from("tickets").select("id, attendee_id").eq("session_id", sid)).map((t) => [t.attendee_id, t.id]));
+
+      // Everyone on it sees the money rows; the uploader (admin) bought every seat.
+      const rows = ok(await as.bea.rpc("money_rows", { p_session_ids: [sid] }));
+      expect(rows).toHaveLength(3);
+      expect(new Set(rows.map((r) => r.buyer_id))).toEqual(new Set([profileOf.admin]));
+      expect(ok(await as.dora.rpc("money_rows", { p_session_ids: [sid] }))).toHaveLength(0);
+
+      // Payment details: own table, read by the owner; others only through payment_details if they owe.
+      ok(await as.admin.rpc("set_payment_details", { p_revolut: `@pay${run}`, p_mbway: "" }));
+      expect(await count(as.bea.from("payment_settings").select("profile_id").eq("profile_id", profileOf.admin))).toBe(0);
+      expect(ok(await as.admin.from("payment_settings").select("revolut_username").eq("profile_id", profileOf.admin))).toEqual([{ revolut_username: `pay${run}` }]);
+      expect(ok(await as.bea.rpc("payment_details", { p_profile_ids: [profileOf.admin] }))).toEqual([
+        { profile_id: profileOf.admin, revolut_username: `pay${run}`, mbway_phone: null },
+      ]);
+      expect(ok(await as.dora.rpc("payment_details", { p_profile_ids: [profileOf.admin] }))).toEqual([]);
+      expect(ok(await as.admin.rpc("payment_details", { p_profile_ids: [profileOf.bea] }))).toEqual([]);
+      // MB WAY defaults to the person's phone.
+      expect(ok(await as.bea.rpc("payment_details", { p_profile_ids: [profileOf.bea] }))[0].mbway_phone).toBe("+351 900 000 000");
+      expect((await as.admin.rpc("set_payment_details", { p_revolut: "no spaces allowed", p_mbway: "" })).error?.code).toBe("23514");
+
+      // Ticking: not the person themselves nor others; the buyer (and host) can.
+      expect((await as.bea.rpc("set_paid", { p_attendee_ids: [att.Bea.id], p_paid: true })).error?.code).toBe("42501");
+      expect((await as.carl.rpc("set_paid", { p_attendee_ids: [att.Bea.id], p_paid: true })).error?.code).toBe("42501");
+      expect(ok(await as.admin.rpc("set_paid", { p_attendee_ids: [att.Bea.id], p_paid: true }))).toBe(1);
+      ok(await as.admin.rpc("set_paid", { p_attendee_ids: [att.Bea.id], p_paid: false }));
+
+      // The buyer must be someone of the session; members can't change it.
+      expect((await as.admin.from("tickets").update({ buyer_id: profileOf.dora }).eq("id", seatOf[att.Carl.id])).error?.code).toBe("22023");
+      expect(await count(as.bea.from("tickets").update({ buyer_id: profileOf.bea }).eq("id", seatOf[att.Carl.id]).select("id"))).toBe(0);
+      // Bea bought Carl's seat and Carl bought Bea's: each may tick the other, and themselves
+      // (only the difference is paid between them).
+      ok(await as.admin.from("tickets").update({ buyer_id: profileOf.bea }).eq("id", seatOf[att.Carl.id]));
+      ok(await as.admin.from("tickets").update({ buyer_id: profileOf.carl }).eq("id", seatOf[att.Bea.id]));
+      expect(ok(await as.bea.rpc("payment_details", { p_profile_ids: [profileOf.carl] }))).toHaveLength(1);
+      expect(ok(await as.bea.rpc("set_paid", { p_attendee_ids: [att.Carl.id, att.Bea.id], p_paid: true }))).toBe(2);
+      expect(ok(await as.carl.rpc("set_paid", { p_attendee_ids: [att.Bea.id, att.Carl.id], p_paid: false }))).toBe(2);
+      // …but not someone else whose seat they didn't buy.
+      expect((await as.bea.rpc("set_paid", { p_attendee_ids: [att[`Guest ${run}`].id], p_paid: true })).error?.code).toBe("42501");
+    } finally {
+      await service.from("sessions").delete().eq("id", sid);
+      await service.from("payment_settings").delete().eq("profile_id", profileOf.admin);
+    }
+  });
+});

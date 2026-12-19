@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { CalendarFeed } from "./calendar-feed";
 import { PushToggle } from "./push-toggle";
 import { ReminderForm } from "./reminder-form";
+import { PayDetailsForm } from "../payments/details-form";
 import { getMessages } from "@/i18n/server";
 import { fmt } from "@/i18n/messages";
 import { getCurrentUser } from "@/lib/auth";
@@ -43,10 +44,11 @@ export default async function ProfilePage() {
       .order("created_at", { ascending: false }),
   ]);
 
-  const [reminder, { data: calendarToken }, h] = await Promise.all([
+  const [reminder, { data: calendarToken }, h, { data: payRow }] = await Promise.all([
     reminderInfo(supabase, id),
     supabase.rpc("my_calendar_token"),
     headers(),
+    supabase.from("payment_settings").select("revolut_username, mbway_phone").eq("profile_id", id).maybeSingle(),
   ]);
   const host = h.get("host") ?? "";
   const myGroups = (groups.data ?? []).flatMap((g) => (g.group ? [{ id: g.group.id, name: g.group.name }] : []));
@@ -179,6 +181,13 @@ export default async function ProfilePage() {
         <PushToggle />
         <ReminderForm initial={reminder.minutes} next={reminder.next} />
       </Section>
+
+      <div id="pay" className="scroll-mt-20">
+        <Section title={m.pay.details} help={m.pay.detailsHelp}>
+          <PayDetailsForm revolut={payRow?.revolut_username ?? ""} mbway={payRow?.mbway_phone ?? ""} />
+          <Link href="/payments" className="text-sm underline">{m.pay.seeAll}</Link>
+        </Section>
+      </div>
 
       <Section title={m.calendar.feedTitle} help={m.calendar.feedHelp}>
         {calendarToken && <CalendarFeed host={host} initialToken={calendarToken} />}

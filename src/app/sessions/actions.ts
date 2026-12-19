@@ -119,6 +119,8 @@ export interface ListEntry {
   name: string;
   /** null = guest (no profile). */
   profile_id: string | null;
+  /** Marked ✅ on the list: already paid. */
+  paid?: boolean;
 }
 
 /** Save the list; seats already given stay, removed people free theirs, newcomers get the first free. */
@@ -127,7 +129,7 @@ export async function saveSessionList(
   entries: ListEntry[],
 ): Promise<{ ok: true; hostsAdded: number } | { ok: false; error: AdminError }> {
   const clean = entries
-    .map((e) => ({ name: e.name.replace(/\s+/g, " ").trim().slice(0, 80), profile_id: e.profile_id || null }))
+    .map((e) => ({ name: e.name.replace(/\s+/g, " ").trim().slice(0, 80), profile_id: e.profile_id || null, paid: e.paid === true }))
     .filter((e) => e.name);
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("save_session_list", { p_session_id: sessionId, p_entries: clean });

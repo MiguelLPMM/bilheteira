@@ -33,6 +33,7 @@ export function NavDrawer({ isAdmin, waiting, invites }: { isAdmin: boolean; wai
   const items = [
     { href: "/sessions", label: m.nav.sessions, active: pathname.startsWith("/sessions") || pathname === "/history" },
     { href: "/groups", label: m.nav.groups, active: pathname.startsWith("/groups"), badge: invites, badgeTitle: m.invites.title },
+    { href: "/payments", label: m.pay.title, active: pathname.startsWith("/payments") },
     { href: "/profile", label: m.nav.profile, active: pathname.startsWith("/profile") },
     ...(isAdmin ? [{ href: "/admin", label: m.admin.nav, active: pathname.startsWith("/admin"), badge: waiting, badgeTitle: m.admin.removalRequests }] : []),
   ];

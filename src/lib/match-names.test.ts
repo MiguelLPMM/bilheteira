@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Candidate, cleanName, matchName, normalizeName, parseNameList, personName } from "./match-names";
+import { type Candidate, cleanName, matchName, normalizeName, parseMarkedList, parseNameList, personName } from "./match-names";
 
 const people: Candidate[] = [
   { id: "ana-s", firstName: "Ana", lastName: "Silva", nicknames: [] },
@@ -23,6 +23,15 @@ describe("names", () => {
     expect(cleanName("10. D'Artagnan Jr.")).toBe("D'Artagnan Jr.");
     expect(cleanName("🎉🎉")).toBe("");
     expect(cleanName("3. Rui x2 !")).toBe("Rui x2"); // only leading numbers are list markers
+  });
+
+  it("reads ✅ (or ✔️, ☑️) on a line as already paid", () => {
+    expect(parseMarkedList("1. Ana ✅\n2) Rui\n✔️ Zé\n☑ Bea")).toEqual([
+      { name: "Ana", paid: true },
+      { name: "Rui", paid: false },
+      { name: "Zé", paid: true },
+      { name: "Bea", paid: true },
+    ]);
   });
 
   it("reads the typed list", () => {

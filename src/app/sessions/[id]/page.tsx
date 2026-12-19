@@ -12,6 +12,8 @@ import { displayNames } from "@/lib/display-names";
 import { seatGrid } from "@/lib/seat-grid";
 import { autoOpenWindow, checkInOpen } from "@/lib/timeline";
 import { createClient } from "@/lib/supabase/server";
+import { loadDebts, loadPayDetails } from "@/lib/payments";
+import { SessionPayments } from "../../payments/debt-views";
 import { NOS_FILMS_URL } from "../nos-url";
 import { CheckInButton, SwapRequestItem } from "../session-people";
 import { type SeatCell, SeatPicker } from "../ticket-tools";
@@ -51,6 +53,9 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
       : { data: [] },
     user?.profile ? supabase.rpc("my_admin_groups") : { data: [] },
   ]);
+  const me = user?.profile?.id ?? null;
+  const debts = me ? await loadDebts(supabase, [id]) : [];
+  const payDetails = await loadPayDetails(supabase, debts.filter((d) => d.debtorProfileId === me && !d.paid).map((d) => d.creditorId));
   const tickets = ticketRows.data ?? [];
   const attendees = attendeeRows.data ?? [];
   const mySeats = mine.data ?? [];
@@ -212,6 +217,8 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
           </ol>
         </Section>
       )}
+
+      <SessionPayments debts={debts} me={me} host={!!host.data} film={s.film_title} details={payDetails} locale={locale} m={m} />
     </Page>
   );
 }

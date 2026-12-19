@@ -45,7 +45,18 @@ export function cleanName(line: string): string {
 
 /** Lines of the typed list, cleaned, without blanks. */
 export function parseNameList(text: string): string[] {
-  return text.split(/\r?\n/).map(cleanName).filter(Boolean);
+  return parseMarkedList(text).map((l) => l.name);
+}
+
+/** A check mark on a line (✅ ✔️ ☑️) means that person has already paid. */
+const PAID_MARK = /[\u2705\u2714\u2611]/u;
+
+/** Lines of the typed list, cleaned, with whether each was marked as paid. */
+export function parseMarkedList(text: string): { name: string; paid: boolean }[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => ({ name: cleanName(line), paid: PAID_MARK.test(line) }))
+    .filter((l) => l.name);
 }
 
 /**

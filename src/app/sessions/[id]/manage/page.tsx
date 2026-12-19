@@ -16,6 +16,7 @@ import { SessionSettingsForm } from "../../session-forms";
 import { GuestActions, ListEditor, SeatSwap } from "../../session-list";
 import { PosterPicker } from "../../poster-picker";
 import { TicketUpload } from "../../ticket-upload";
+import { BuyerSelect } from "../../../payments/pay-tools";
 import { AccessLog } from "./access-log";
 import { SessionTime } from "@/components/session-time";
 
@@ -43,11 +44,11 @@ export default async function ManageSessionPage({ params, searchParams }: PagePr
     supabase.from("session_hosts").select("profile:profiles(id, first_name, last_name)").eq("session_id", id),
     supabase
       .from("tickets")
-      .select("id, seat_row, seat_number, ticket_type, pdf_path, png_path, attendee_id, ticket_prices(price_cents), source_file:source_files(uploaded_by)")
+      .select("id, seat_row, seat_number, ticket_type, pdf_path, png_path, attendee_id, buyer_id, ticket_prices(price_cents), source_file:source_files(uploaded_by)")
       .eq("session_id", id),
     supabase
       .from("attendees")
-      .select("id, raw_name, profile_id, position, profile:profiles(id, first_name, last_name, is_guest, display_name)")
+      .select("id, raw_name, profile_id, position, profile:profiles!attendees_profile_id_fkey(id, first_name, last_name, is_guest, display_name)")
       .eq("session_id", id)
       .order("position"),
     supabase.rpc("my_admin_groups"),
@@ -60,7 +61,7 @@ export default async function ManageSessionPage({ params, searchParams }: PagePr
   const missingFiles = seats.some((t) => !t.pdf_path || !t.png_path);
   // 1=2 card tickets: NOS prints the full price on each; a pair costs one.
   const prices = effectivePrices(
-    seats.map((t) => ({ id: t.id, ticketType: t.ticket_type, priceCents: t.ticket_prices?.price_cents ?? null, buyer: t.source_file?.uploaded_by ?? null })),
+    seats.map((t) => ({ id: t.id, ticketType: t.ticket_type, priceCents: t.ticket_prices?.price_cents ?? null, buyer: t.buyer_id ?? t.source_file?.uploaded_by ?? null })),
   );
   const total = seats.reduce((sum, t) => sum + (prices.get(t.id) ?? 0), 0);
 
@@ -72,6 +73,17 @@ export default async function ManageSessionPage({ params, searchParams }: PagePr
         .in("group_id", groups.map((g) => g.id))
     : { data: [] };
   const hostIds = new Set(hostList.map((h) => h.id));
+  // Who may have bought seats: hosts and people on the list.
+  const buyerOptions = [
+    ...new Map(
+      [
+        ...hostList.map((h) => ({ id: h.id, label: `${h.first_name} ${h.last_name}`.trim() })),
+        ...(attendeeRows.data ?? []).flatMap((a) =>
+          a.profile && !a.profile.is_guest ? [{ id: a.profile.id, label: a.profile.display_name || `${a.profile.first_name} ${a.profile.last_name}`.trim() }] : [],
+        ),
+      ].map((p) => [p.id, p]),
+    ).values(),
+  ].sort((a, b) => a.label.localeCompare(b.label));
 
   // The list: who can be matched (members of the session's groups + people already on it).
   const attendees = attendeeRows.data ?? [];
@@ -183,7 +195,16 @@ export default async function ManageSessionPage({ params, searchParams }: PagePr
                     />
                   )}
                 </td>
-                <td className="py-1 pr-2">{t.ticket_type}</td>
+                <td className="py-1 pr-2">
+                  {t.ticket_type}
+                  <BuyerSelect
+                    sessionId={id}
+                    ticketId={t.id}
+                    value={t.buyer_id}
+                    uploaderName={(t.source_file?.uploaded_by && buyerOptions.find((p) => p.id === t.source_file?.uploaded_by)?.label) || "?"}
+                    people={buyerOptions}
+                  />
+                </td>
                 <td className="py-1 pr-2 text-right">
                   {prices.get(t.id) != null ? formatPrice(prices.get(t.id)!, locale) : ""}
                 </td>
