@@ -93,10 +93,18 @@ export function PayBox({
   return (
     <div className={`${cls.card} space-y-3`}>
       {othersToggle && hasOthers && (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" role="switch" checked={withOthers} onChange={(e) => setWithOthers(e.target.checked)} />
+        <button
+          type="button"
+          role="switch"
+          aria-checked={withOthers}
+          onClick={() => setWithOthers((v) => !v)}
+          className="flex items-center gap-3 text-left text-sm"
+        >
+          <span className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${withOthers ? "bg-accent" : "bg-border"}`}>
+            <span className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform ${withOthers ? "translate-x-5" : ""}`} />
+          </span>
           {m.pay.payForOthers}
-        </label>
+        </button>
       )}
       {shown.length > 1 ? (
         <fieldset className="space-y-1">
