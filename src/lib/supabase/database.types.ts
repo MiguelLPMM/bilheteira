@@ -139,13 +139,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "attendees_paid_marked_by_fkey"
-            columns: ["paid_marked_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "attendees_profile_id_fkey"
             columns: ["profile_id"]
             isOneToOne: false
@@ -555,6 +548,7 @@ export type Database = {
           is_guest: boolean
           last_name: string
           locale: string
+          push_muted: string[]
           reminder_minutes: number
         }
         ComputedFields: never
@@ -567,6 +561,7 @@ export type Database = {
           is_guest?: boolean
           last_name: string
           locale?: string
+          push_muted?: string[]
           reminder_minutes?: number
         }
         Update: {
@@ -578,6 +573,7 @@ export type Database = {
           is_guest?: boolean
           last_name?: string
           locale?: string
+          push_muted?: string[]
           reminder_minutes?: number
         }
         Relationships: [
@@ -1483,6 +1479,7 @@ export type Database = {
         Args: { p_mbway: string; p_revolut: string }
         Returns: undefined
       }
+      set_push_muted: { Args: { p_muted: string[] }; Returns: undefined }
       set_reminder_minutes: { Args: { p_minutes: number }; Returns: undefined }
       set_session_group: {
         Args: { p_group_id: string; p_linked: boolean; p_session_id: string }

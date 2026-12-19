@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore, useTransition } from "react";
+import { Switch } from "@/components/switch";
 import { cls } from "@/components/ui";
 import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/messages";
@@ -93,18 +94,7 @@ export function PayBox({
   return (
     <div className={`${cls.card} space-y-3`}>
       {othersToggle && hasOthers && (
-        <button
-          type="button"
-          role="switch"
-          aria-checked={withOthers}
-          onClick={() => setWithOthers((v) => !v)}
-          className="flex items-center gap-3 text-left text-sm"
-        >
-          <span className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${withOthers ? "bg-accent" : "bg-border"}`}>
-            <span className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform ${withOthers ? "translate-x-5" : ""}`} />
-          </span>
-          {m.pay.payForOthers}
-        </button>
+        <Switch checked={withOthers} onChange={setWithOthers} label={m.pay.payForOthers} />
       )}
       {shown.length > 1 ? (
         <fieldset className="space-y-1">

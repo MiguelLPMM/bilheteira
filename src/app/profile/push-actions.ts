@@ -24,6 +24,15 @@ export async function removePushSubscription(endpoint: string): Promise<Result> 
   return error ? { ok: false, error: "generic" } : { ok: true };
 }
 
+/** Which notification topics I don't want (empty = all). */
+export async function setPushMuted(muted: string[]): Promise<Result> {
+  const user = await getCurrentUser();
+  if (!user?.profile) return { ok: false, error: "auth" };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_push_muted", { p_muted: muted });
+  return error ? { ok: false, error: "generic" } : { ok: true };
+}
+
 /** A test notification, sent right away; this device is registered first so it gets it too. */
 export async function sendTestPush(
   sub: { endpoint: string; p256dh: string; auth: string },

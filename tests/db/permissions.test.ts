@@ -1095,3 +1095,14 @@ describe("payments", () => {
     }
   });
 });
+
+describe("notification topics", () => {
+  it("each person turns off their own topics; only known topics", async () => {
+    ok(await as.bea.rpc("set_push_muted", { p_muted: ["swaps", "reminder", "swaps"] }));
+    const row = ok(await service.from("profiles").select("push_muted").eq("id", profileOf.bea).single());
+    expect([...row.push_muted].sort()).toEqual(["reminder", "swaps"]);
+    expect((await as.bea.rpc("set_push_muted", { p_muted: ["nope"] })).error?.code).toBe("23514");
+    expect((await anon.rpc("set_push_muted", { p_muted: [] })).error).toBeTruthy();
+    ok(await as.bea.rpc("set_push_muted", { p_muted: [] }));
+  });
+});

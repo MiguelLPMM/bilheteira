@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { CalendarFeed } from "./calendar-feed";
-import { PushToggle } from "./push-toggle";
-import { ReminderForm } from "./reminder-form";
+import { PushSettings } from "./push-toggle";
+import { ProfileTabs } from "./profile-tabs";
+import { PROFILE_TABS, type ProfileTab } from "./tabs";
 import { PayDetailsForm } from "../payments/details-form";
 import { getMessages } from "@/i18n/server";
 import { fmt } from "@/i18n/messages";
@@ -10,11 +11,11 @@ import { getCurrentUser } from "@/lib/auth";
 import { NoProfile } from "@/components/no-profile";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
-import { CreateGroupForm, ReviewEmail, SharingPicker } from "../admin/admin-forms";
+import { ReviewEmail, SharingPicker } from "../admin/admin-forms";
 import { AddEmail, AddSimple, CancelRemoval, PasswordForm, RemoveItem } from "./profile-forms";
 
-export default async function ProfilePage() {
-  const user = await getCurrentUser();
+export default async function ProfilePage({ searchParams }: PageProps<"/profile">) {
+  const [user, query] = await Promise.all([getCurrentUser(), searchParams]);
   if (!user) redirect("/login?next=/profile");
   const m = await getMessages();
 
@@ -51,6 +52,7 @@ export default async function ProfilePage() {
     supabase.from("payment_settings").select("revolut_username, mbway_phone").eq("profile_id", id).maybeSingle(),
   ]);
   const host = h.get("host") ?? "";
+  const { muted: pushMuted, ...reminderRest } = reminder;
   const myGroups = (groups.data ?? []).flatMap((g) => (g.group ? [{ id: g.group.id, name: g.group.name }] : []));
   const groupNames = (ids: string[]) =>
     ids.map((g) => myGroups.find((x) => x.id === g)?.name ?? m.profile.otherGroup).join(", ");
@@ -80,8 +82,9 @@ export default async function ProfilePage() {
     };
   };
 
+  const tab: ProfileTab = (PROFILE_TABS as readonly string[]).includes(String(query.tab)) ? (query.tab as ProfileTab) : "contact";
   return (
-    <main className="mx-auto w-full max-w-xl space-y-8 px-4 py-8">
+    <main className="mx-auto w-full max-w-xl space-y-6 px-4 py-8">
       <div>
         <h1 className="text-2xl font-bold">{m.profile.title}</h1>
         {user.isSiteAdmin && (
@@ -91,111 +94,107 @@ export default async function ProfilePage() {
         )}
       </div>
 
-      <Section title={m.profile.name} help={m.profile.nameLocked}>
-        <p className="text-lg">{user.profile.firstName} {user.profile.lastName}</p>
-      </Section>
-
-      {(emails.data ?? []).some((e) => e.pending) && (
-        <Section title={m.profile.pendingTitle}>
-          <ul className="space-y-2">
-            {(emails.data ?? []).filter((e) => e.pending).map((e) => (
-              <li key={e.id} className="space-y-2 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:bg-amber-950">
-                <p>
-                  {fmt(m.profile.pendingText, {
-                    name: e.adder ? `${e.adder.first_name} ${e.adder.last_name}` : "?",
-                    email: e.email,
-                  })}
-                </p>
-                <ReviewEmail emailId={e.id} />
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      <div className="space-y-1 text-sm text-muted">
-        <p>{m.profile.contactsSharingHelp}</p>
-        <p>{m.profile.removalHelp}</p>
-      </div>
-
-      <Section title={m.profile.emails} help={m.profile.emailsHelp}>
-        <List
-          empty={m.profile.none}
-          items={(emails.data ?? []).filter((e) => !e.pending).map((e) => {
-            const r = removal("email", e.id, e.email);
-            return {
-              key: e.id,
-              label: e.email,
-              note: e.verified ? m.profile.verified : m.profile.notVerified,
-              action: r.action,
-              extra: (
-                <>
-                  <SharingPicker
-                    key={`${e.shared_with.join()}|${r.waiting.join()}`}
-                    profileId={id} kind="email" id={e.id} groups={myGroups} shared={e.shared_with} pending={r.waiting}
-                  />
-                  {r.status}
-                </>
-              ),
-            };
-          })}
-        />
-        <AddEmail />
-      </Section>
-
-      <Section title={m.profile.phones} help={m.profile.phonesHelp}>
-        <List
-          empty={m.profile.none}
-          items={(phones.data ?? []).map((p) => {
-            const r = removal("phone", p.id, p.phone);
-            return {
-              key: p.id,
-              label: p.phone,
-              action: r.action,
-              extra: (
-                <>
-                  <SharingPicker
-                    key={`${p.shared_with.join()}|${r.waiting.join()}`}
-                    profileId={id} kind="phone" id={p.id} groups={myGroups} shared={p.shared_with} pending={r.waiting}
-                  />
-                  {r.status}
-                </>
-              ),
-            };
-          })}
-        />
-        <AddSimple kind="phone" />
-      </Section>
-
-      <Section title={m.profile.groups} help={m.profile.groupsHelp}>
-        <List
-          empty={m.profile.none}
-          items={(groups.data ?? []).flatMap((g) =>
-            g.group ? [{ key: g.group.id, label: g.group.name, href: `/groups/${g.group.id}`, note: g.role === "admin" ? m.profile.adminBadge : undefined }] : [],
-          )}
-        />
-        <CreateGroupForm />
-      </Section>
-
-      <Section title={m.push.title} help={m.push.help}>
-        <PushToggle />
-        <ReminderForm initial={reminder.minutes} next={reminder.next} />
-      </Section>
-
-      <div id="pay" className="scroll-mt-20">
-        <Section title={m.pay.details} help={m.pay.detailsHelp}>
-          <PayDetailsForm revolut={payRow?.revolut_username ?? ""} mbway={payRow?.mbway_phone ?? ""} />
-          <Link href="/payments" className="text-sm underline">{m.pay.seeAll}</Link>
-        </Section>
-      </div>
-
-      <Section title={m.calendar.feedTitle} help={m.calendar.feedHelp}>
-        {calendarToken && <CalendarFeed host={host} initialToken={calendarToken} />}
-      </Section>
-
-      <Section title={m.profile.password} help={fmt(m.profile.passwordHelp, { email: user.email ?? "" })}>
-        <PasswordForm />
-      </Section>
+      <ProfileTabs
+        initial={tab}
+        labels={{ contact: m.profile.tabContact, calendar: m.profile.tabCalendar, notifications: m.profile.tabNotifications }}
+        panes={{
+          contact: (
+            <div className="space-y-8">
+            <Section title={m.profile.name} help={m.profile.nameLocked}>
+              <p className="text-lg">{user.profile.firstName} {user.profile.lastName}</p>
+            </Section>
+            {(emails.data ?? []).some((e) => e.pending) && (
+              <Section title={m.profile.pendingTitle}>
+                <ul className="space-y-2">
+                  {(emails.data ?? []).filter((e) => e.pending).map((e) => (
+                    <li key={e.id} className="space-y-2 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:bg-amber-950">
+                      <p>
+                        {fmt(m.profile.pendingText, {
+                          name: e.adder ? `${e.adder.first_name} ${e.adder.last_name}` : "?",
+                          email: e.email,
+                        })}
+                      </p>
+                      <ReviewEmail emailId={e.id} />
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            )}
+            <div className="space-y-1 text-sm text-muted">
+              <p>{m.profile.contactsSharingHelp}</p>
+              <p>{m.profile.removalHelp}</p>
+            </div>
+            <Section title={m.profile.emails} help={m.profile.emailsHelp}>
+              <List
+                empty={m.profile.none}
+                items={(emails.data ?? []).filter((e) => !e.pending).map((e) => {
+                  const r = removal("email", e.id, e.email);
+                  return {
+                    key: e.id,
+                    label: e.email,
+                    note: e.verified ? m.profile.verified : m.profile.notVerified,
+                    action: r.action,
+                    extra: (
+                      <>
+                        <SharingPicker
+                          key={`${e.shared_with.join()}|${r.waiting.join()}`}
+                          profileId={id} kind="email" id={e.id} groups={myGroups} shared={e.shared_with} pending={r.waiting}
+                        />
+                        {r.status}
+                      </>
+                    ),
+                  };
+                })}
+              />
+              <AddEmail />
+            </Section>
+            <Section title={m.profile.phones} help={m.profile.phonesHelp}>
+              <List
+                empty={m.profile.none}
+                items={(phones.data ?? []).map((p) => {
+                  const r = removal("phone", p.id, p.phone);
+                  return {
+                    key: p.id,
+                    label: p.phone,
+                    action: r.action,
+                    extra: (
+                      <>
+                        <SharingPicker
+                          key={`${p.shared_with.join()}|${r.waiting.join()}`}
+                          profileId={id} kind="phone" id={p.id} groups={myGroups} shared={p.shared_with} pending={r.waiting}
+                        />
+                        {r.status}
+                      </>
+                    ),
+                  };
+                })}
+              />
+              <AddSimple kind="phone" />
+            </Section>
+            <div id="pay" className="scroll-mt-20">
+              <Section title={m.pay.details} help={m.pay.detailsHelp}>
+                <PayDetailsForm revolut={payRow?.revolut_username ?? ""} mbway={payRow?.mbway_phone ?? ""} />
+              </Section>
+            </div>
+            <Section title={m.profile.password} help={fmt(m.profile.passwordHelp, { email: user.email ?? "" })}>
+              <PasswordForm />
+            </Section>
+            </div>
+          ),
+          calendar: (
+            <div className="space-y-8">
+            <Section title={m.calendar.feedTitle} help={m.calendar.feedHelp}>
+              {calendarToken && <CalendarFeed host={host} initialToken={calendarToken} />}
+            </Section>
+            </div>
+          ),
+          notifications: (
+            <Section title={m.push.title} help={m.push.help}>
+              <PushSettings muted={pushMuted} reminder={reminderRest} />
+            </Section>
+          ),
+        }}
+      />
     </main>
   );
 }
@@ -244,7 +243,7 @@ function List({
 /** My reminder setting and my next session (on its list), for the reminder preview. */
 async function reminderInfo(supabase: Awaited<ReturnType<typeof createClient>>, profileId: string) {
   const [{ data: me }, { data: mine }] = await Promise.all([
-    supabase.from("profiles").select("reminder_minutes").eq("id", profileId).single(),
+    supabase.from("profiles").select("reminder_minutes, push_muted").eq("id", profileId).single(),
     supabase.rpc("my_sessions"),
   ]);
   const { data: next } = mine?.length
@@ -259,6 +258,7 @@ async function reminderInfo(supabase: Awaited<ReturnType<typeof createClient>>, 
     : { data: null };
   return {
     minutes: me?.reminder_minutes ?? 60,
+    muted: me?.push_muted ?? [],
     next: next ? { film: next.film_title, startsAt: next.starts_at, endsAt: next.ends_at } : null,
   };
 }

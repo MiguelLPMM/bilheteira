@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { Switch } from "@/components/switch";
 import { cls } from "@/components/ui";
 import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/messages";
 import { turnOnPush } from "@/lib/push/browser";
-import { removePushSubscription, savePushSubscription, sendTestPush } from "./push-actions";
+import { PUSH_TOPICS, type PushTopic } from "@/lib/push/topics";
+import { removePushSubscription, savePushSubscription, sendTestPush, setPushMuted } from "./push-actions";
+import { ReminderForm } from "./reminder-form";
 
 type State = "loading" | "unsupported" | "ios" | "denied" | "off" | "on";
 
@@ -20,10 +23,20 @@ async function currentState(): Promise<{ state: State; sub: PushSubscription | n
   return { state: sub && Notification.permission === "granted" ? "on" : "off", sub };
 }
 
-/** Turn notifications on or off for this device, and send a test. */
-export function PushToggle() {
+/**
+ * Notifications: the switch for this device (and a test), then which topics to get (turning
+ * the device on starts with all of them) and how long before a session the reminder comes.
+ */
+export function PushSettings({
+  muted: initialMuted,
+  reminder,
+}: {
+  muted: string[];
+  reminder: { minutes: number; next: { film: string; startsAt: string; endsAt: string | null } | null };
+}) {
   const { m } = useI18n();
   const [state, setState] = useState<State>("loading");
+  const [muted, setMuted] = useState(() => new Set(initialMuted));
   const [message, setMessage] = useState<{ error?: string; info?: string }>({});
   const [pending, start] = useTransition();
 
@@ -43,12 +56,24 @@ export function PushToggle() {
     };
   }, []);
 
+  const saveMuted = (next: Set<string>) => {
+    setMuted(next);
+    start(async () => {
+      const r = await setPushMuted([...next]);
+      if (!r.ok) setMessage({ error: m.login.errorGeneric });
+    });
+  };
+
   const enable = () =>
     start(async () => {
       setMessage({});
       const r = await turnOnPush();
       if (r === "error") return setMessage({ error: m.login.errorGeneric });
       setState(r);
+      if (r === "on") {
+        setMuted(new Set());
+        await setPushMuted([]);
+      }
     });
 
   const disable = () =>
@@ -79,23 +104,43 @@ export function PushToggle() {
     });
 
   if (state === "loading") return null;
+  const topicOn = (t: PushTopic) => !muted.has(t);
+  const setTopic = (t: PushTopic, on: boolean) => {
+    const next = new Set(muted);
+    if (on) next.delete(t);
+    else next.add(t);
+    saveMuted(next);
+  };
+
   return (
-    <div className="space-y-2 text-sm">
+    <div className="space-y-4 text-sm">
       {state === "unsupported" && <p className={cls.muted}>{m.push.unsupported}</p>}
       {state === "ios" && <p className={cls.muted}>{m.push.iosInstall}</p>}
       {state === "denied" && <p className={cls.muted}>{m.push.denied}</p>}
-      {state === "off" && (
-        <button type="button" className={cls.button} disabled={pending} onClick={enable}>{m.push.enable}</button>
-      )}
-      {state === "on" && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-green-700 dark:text-green-400">{m.push.on}</span>
-          <button type="button" className={`${cls.ghost} border border-border`} disabled={pending} onClick={test}>{m.push.test}</button>
-          <button type="button" className={cls.ghost} disabled={pending} onClick={disable}>{m.push.disable}</button>
+      {(state === "off" || state === "on") && (
+        <div className={`${cls.card} space-y-3`}>
+          <Switch checked={state === "on"} disabled={pending} onChange={(on) => (on ? enable() : disable())} label={<span className="font-medium">{m.push.switchLabel}</span>} />
+          {state === "on" && (
+            <button type="button" className={`${cls.ghost} border border-border`} disabled={pending} onClick={test}>{m.push.test}</button>
+          )}
         </div>
       )}
       {message.error && <p role="alert" className="text-red-600 dark:text-red-400">{message.error}</p>}
       {message.info && <p className="text-muted">{message.info}</p>}
+
+      {state === "on" && (
+        <section className="space-y-2">
+          <h3 className="font-medium">{m.push.topicsTitle}</h3>
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {PUSH_TOPICS.map((t) => (
+              <li key={t} className="space-y-3 px-3 py-2.5">
+                <Switch checked={topicOn(t)} onChange={(on) => setTopic(t, on)} label={m.push.topics[t]} />
+                {t === "reminder" && topicOn("reminder") && <ReminderForm initial={reminder.minutes} next={reminder.next} />}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

@@ -61,7 +61,7 @@ export async function createGroup(name: string): Promise<AdminResult> {
   const { data: id, error } = await supabase.rpc("create_group", { p_name: value });
   if (error) return fail(error);
   refresh();
-  revalidatePath("/profile");
+  revalidatePath("/groups");
   redirect(`/admin/groups/${id}`);
 }
 

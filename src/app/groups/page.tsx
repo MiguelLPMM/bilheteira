@@ -7,6 +7,7 @@ import { getMessages } from "@/i18n/server";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { InviteButtons } from "./invite-buttons";
+import { CreateGroupForm } from "../admin/admin-forms";
 
 /** The groups I'm in; each opens its sessions. */
 export default async function GroupsPage() {
@@ -60,6 +61,10 @@ export default async function GroupsPage() {
           ))}
         </ul>
       )}
+      <div className="space-y-2">
+        <p className={cls.muted}>{m.profile.groupsHelp}</p>
+        <CreateGroupForm />
+      </div>
     </Page>
   );
 }

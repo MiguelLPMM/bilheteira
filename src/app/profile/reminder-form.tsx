@@ -7,7 +7,7 @@ import { fmt } from "@/i18n/messages";
 import { formatSessionTime } from "@/lib/format";
 import { setReminderMinutes } from "./push-actions";
 
-const PRESETS = [0, 15, 30, 60, 120, 180, 1440];
+const PRESETS = [15, 30, 60, 120, 180, 1440];
 
 function nowMs() {
   return Date.now();
@@ -29,7 +29,7 @@ export function ReminderForm({
   const [pending, start] = useTransition();
 
   const label = (n: number) =>
-    n === 0 ? m.reminder.off : n % 1440 === 0 ? fmt(m.reminder.days, { n: n / 1440 }) : n % 60 === 0 ? fmt(m.reminder.hours, { n: n / 60 }) : fmt(m.reminder.minutes, { n });
+    n % 1440 === 0 ? fmt(m.reminder.days, { n: n / 1440 }) : n % 60 === 0 ? fmt(m.reminder.hours, { n: n / 60 }) : fmt(m.reminder.minutes, { n });
 
   const save = (n: number) =>
     start(async () => {
@@ -48,8 +48,7 @@ export function ReminderForm({
   const typed = Number(custom);
   const shown = custom && Number.isInteger(typed) && typed >= 1 && typed <= 10080 ? typed : minutes;
   let preview = m.reminder.noNext;
-  if (shown === 0) preview = m.reminder.offHelp;
-  else if (next) {
+  if (next) {
     const startMs = Date.parse(next.startsAt);
     const at = new Date(startMs - shown * 60_000);
     const session = `${next.film}, ${formatSessionTime(new Date(next.startsAt), next.endsAt ? new Date(next.endsAt) : null, locale)}`;
@@ -61,7 +60,6 @@ export function ReminderForm({
 
   return (
     <div className="space-y-2 text-sm">
-      <p className="font-medium">{m.reminder.title}</p>
       <div className="flex flex-wrap gap-1">
         {PRESETS.map((n) => (
           <button

@@ -308,7 +308,15 @@ every minute, with a preview of when the next one comes). Nobody is told about t
 calls `POST /api/push/send` through `pg_net` (URL and secret from Supabase Vault: `app_url`,
 `cron_secret`), which sends them with `web-push` to the person's devices
 (`push_subscriptions`, turned on per device in the profile) and forgets devices the push
-service no longer knows. Texts are in `src/lib/push/compose.ts` (Portuguese).
+service no longer knows. Texts are in `src/lib/push/compose.ts` (Portuguese). Each person
+picks which topics they get (seats, lists, new sessions, swaps, group invites, reminder:
+`profiles.push_muted`, `set_push_muted`, `src/lib/push/topics.ts`); turning a device on starts
+with all of them. Muted rows stay in the outbox but aren't sent.
+
+**Profile**: three parts side by side — Contacto (name, emails, phones, payment details,
+password), Calendário (the feed) and Notificações (device switch, test, topics, reminder
+time) — swiped between or picked from icons at the top; `?tab=` opens one. Groups live on
+their own page (with "create group").
 
 **Calendar**: an event's location is just the cinema (maps find the place by name); the
 notes have the room and the group's seats as ranges, not who sits where (`src/lib/session-event.ts`). The

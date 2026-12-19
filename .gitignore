@@ -54,3 +54,6 @@ next-env.d.ts
 # supabase cli
 supabase/.temp/
 supabase/.branches/
+
+# Claude Code personal settings
+.claude/*

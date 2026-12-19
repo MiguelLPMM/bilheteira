@@ -3,6 +3,7 @@ import * as webpush from "web-push";
 import { isLocale, type Locale, messages } from "@/i18n/messages";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { composePush, type OutboxRow, type SessionInfo } from "./compose";
+import { topicOf } from "./topics";
 
 let configured = false;
 function configure() {
@@ -50,7 +51,7 @@ export async function sendPending(): Promise<{ sent: number; skipped: number; fa
     sessionIds.length
       ? admin.from("sessions").select("id, film_title, cinema, room, starts_at, ends_at").in("id", sessionIds)
       : Promise.resolve({ data: [] as (SessionInfo & { id: string })[] }),
-    admin.from("profiles").select("id, locale").in("id", profileIds),
+    admin.from("profiles").select("id, locale, push_muted").in("id", profileIds),
   ]);
   const sessionOf = new Map((sessions ?? []).map((s) => [s.id, s]));
   // Each person gets the text in the language they use the app in.
@@ -64,7 +65,10 @@ export async function sendPending(): Promise<{ sent: number; skipped: number; fa
   for (const r of rows) {
     const msg = composePush(r as OutboxRow, r.session_id ? sessionOf.get(r.session_id) ?? null : null, messages[localeOf(r.profile_id)], localeOf(r.profile_id));
     const targets = (subs ?? []).filter((s) => s.profile_id === r.profile_id && !dead.has(s.id));
-    if (!msg || !targets.length) {
+    // Topics the person turned off are kept in the outbox but not sent.
+    const topic = topicOf(r.kind);
+    const muted = !!topic && !!people?.find((p) => p.id === r.profile_id)?.push_muted.includes(topic);
+    if (!msg || !targets.length || muted) {
       skipped++;
       continue;
     }
